@@ -114,6 +114,62 @@ class InitialSample:
         return cls(m=m, h=h, i_z=i_z, i_r=i_r, t_age=t_age, weight=weight)
 
     @classmethod
+    def from_dataframe(
+        cls,
+        df,
+        *,
+        clip_m: Optional[tuple[float, float]] = None,
+        clip_h: Optional[tuple[float, float]] = None,
+    ) -> "InitialSample":
+        """
+        Build an initial sample from a DataFrame (e.g. ``build_sfs_sim_panel``).
+
+        Required columns: ``m``, ``h``, ``i_z``, ``i_r``. Optional: ``t_age``,
+        ``weight``. Rows with non-finite required fields are dropped.
+        """
+        try:
+            import pandas as pd
+        except ImportError as exc:  # pragma: no cover
+            raise ImportError("pandas is required for InitialSample.from_dataframe") from exc
+        if not isinstance(df, pd.DataFrame):
+            raise TypeError("df must be a pandas DataFrame")
+        required = ("m", "h", "i_z", "i_r")
+        missing = [c for c in required if c not in df.columns]
+        if missing:
+            raise ValueError(f"DataFrame missing columns {missing}; need {required}")
+        cols = list(required)
+        if "t_age" in df.columns:
+            cols.append("t_age")
+        if "weight" in df.columns:
+            cols.append("weight")
+        work = df.loc[:, cols].copy()
+        for c in required + (("t_age",) if "t_age" in work.columns else ()):
+            work[c] = pd.to_numeric(work[c], errors="coerce")
+        work = work.dropna(subset=list(required) + (["t_age"] if "t_age" in work.columns else []))
+        if work.empty:
+            raise ValueError("no valid rows after dropping missing m/h/i_z/i_r(/t_age)")
+        m = work["m"].to_numpy(dtype=float)
+        h = work["h"].to_numpy(dtype=float)
+        if clip_m is not None:
+            m = np.clip(m, float(clip_m[0]), float(clip_m[1]))
+        if clip_h is not None:
+            h = np.clip(h, float(clip_h[0]), float(clip_h[1]))
+        t_age = work["t_age"].to_numpy(dtype=int) if "t_age" in work.columns else None
+        weight = (
+            pd.to_numeric(work["weight"], errors="coerce").fillna(1.0).to_numpy(dtype=float)
+            if "weight" in work.columns
+            else None
+        )
+        return cls(
+            m=m,
+            h=h,
+            i_z=work["i_z"].to_numpy(dtype=int),
+            i_r=work["i_r"].to_numpy(dtype=int),
+            t_age=t_age,
+            weight=weight,
+        )
+
+    @classmethod
     def from_placeholder_csv(cls, path: Union[str, Path]) -> "InitialSample":
         """
         Load a placeholder initial sample from CSV.
@@ -128,20 +184,7 @@ class InitialSample:
         except ImportError as exc:  # pragma: no cover
             raise ImportError("pandas is required to load InitialSample CSV") from exc
         df = pd.read_csv(path)
-        required = ("m", "h", "i_z", "i_r")
-        missing = [c for c in required if c not in df.columns]
-        if missing:
-            raise ValueError(f"CSV missing columns {missing}; need {required}")
-        t_age = df["t_age"].to_numpy() if "t_age" in df.columns else None
-        weight = df["weight"].to_numpy() if "weight" in df.columns else None
-        return cls(
-            m=df["m"].to_numpy(),
-            h=df["h"].to_numpy(),
-            i_z=df["i_z"].to_numpy(),
-            i_r=df["i_r"].to_numpy(),
-            t_age=t_age,
-            weight=weight,
-        )
+        return cls.from_dataframe(df)
 
 
 @dataclass

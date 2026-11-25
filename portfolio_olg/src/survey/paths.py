@@ -48,6 +48,10 @@ def load_local_paths(config_path: Optional[Path] = None) -> Dict[str, Path]:
     Precedence: ``config_path`` argument, then ``data/local_paths.yaml``,
     then environment variables ``SFS_PANEL_PATH``, ``SHS_RY2023_PATH``,
     ``SHS_EDM_PATH``, ``SHS_CONSOLIDATED_PATH``, then built-in defaults.
+
+    If a configured / env path does not exist on disk, fall back to the
+    built-in default when that default exists (helps when ``local_paths.yaml``
+    was copied from another machine / username).
     """
     cfg: Dict[str, Any] = {}
     path = Path(config_path) if config_path is not None else _DATA_DIR / "local_paths.yaml"
@@ -55,12 +59,19 @@ def load_local_paths(config_path: Optional[Path] = None) -> Dict[str, Path]:
         cfg = _read_yaml(path)
 
     def pick(key: str, env: str) -> Path:
+        candidates: list[Path] = []
         if key in cfg and cfg[key]:
-            return Path(str(cfg[key])).expanduser()
+            candidates.append(Path(str(cfg[key])).expanduser())
         env_val = os.environ.get(env, "").strip()
         if env_val:
-            return Path(env_val).expanduser()
-        return Path(_DEFAULTS[key])
+            candidates.append(Path(env_val).expanduser())
+        candidates.append(Path(_DEFAULTS[key]))
+
+        for cand in candidates:
+            if cand.exists():
+                return cand
+        # Prefer first configured path in the error message even if missing
+        return candidates[0]
 
     return {
         "sfs_panel": pick("sfs_panel", "SFS_PANEL_PATH"),

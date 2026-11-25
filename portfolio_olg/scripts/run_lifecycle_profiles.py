@@ -25,15 +25,15 @@ def main() -> None:
     ret = CanadaReturnParams(n_f=3, n_h=3, sigma_f=0.16, sigma_h=0.10, corr=0.35)
     par = HousingFinanceParams(
         T=8,
-        Nm=16,
-        Nh=12,
+        Nm=28,
+        Nh=20,
         Nz=3,
         n_c=12,
         simN=4_000,
         sim_seed=1,
         returns=ret,
-        m_max=7.0,
-        h_max=4.5,
+        m_max=22.0,
+        h_max=14.0,
     )
     model = HousingFinanceModel(par)
     print(

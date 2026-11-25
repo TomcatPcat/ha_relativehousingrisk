@@ -2,10 +2,19 @@
 
 from .paths import load_local_paths, require_dir, require_file
 from .sfs import (
+    add_household_flags,
     build_wealth_identity,
     load_sfs,
     sfs_aggregate_moments,
     sfs_distribution_moments,
+)
+from .sfs_age_impute import (
+    CONTINUOUS_AGE_YEARS,
+    DEFAULT_TRAIN_YEARS,
+    AgeImputer,
+    compare_bracket_age_densities,
+    empirical_age_pmf,
+    impute_age_holdout_metrics,
 )
 from .sfs_income import (
     AGE_BANDS,
@@ -21,19 +30,54 @@ from .sfs_income import (
     moments_wide,
     price_to_income_ratios,
 )
-from .shs import load_shs_all, load_shs_tier_a, load_shs_tier_b, shs_cy_moments
+from .sfs_sim_panel import (
+    build_sfs_sim_panel,
+    export_sfs_sim_panel,
+    wealth_grid_max_from_panel,
+)
+from .shs import (
+    load_shs_all,
+    load_shs_tier_a,
+    load_shs_tier_b,
+    prepare_shs_mortgage_holders,
+    prepare_shs_renters,
+    shs_cy_moments,
+    shs_mortgage_expenditure_share_percentiles,
+    shs_renter_rent_share_percentiles,
+)
+from .units import (
+    DEFAULT_NUMERAIRE_YEAR,
+    DEFAULT_PRICE_BASE_YEAR,
+    IncomeNumeraire,
+    annual_cpi,
+    income_numeraire_from_sfs,
+)
 from .weighted import wmean, wquantile, wshare, wsum, wsum_product
 
 __all__ = [
     "AGE_BANDS",
+    "CONTINUOUS_AGE_YEARS",
+    "DEFAULT_NUMERAIRE_YEAR",
+    "DEFAULT_PRICE_BASE_YEAR",
+    "DEFAULT_TRAIN_YEARS",
     "DENOMS",
     "INCOME_DEFS",
     "INCOME_LABELS",
     "INCOME_MEASURES",
+    "AgeImputer",
+    "IncomeNumeraire",
+    "add_household_flags",
     "add_income_measures",
+    "annual_cpi",
+    "build_sfs_sim_panel",
     "build_wealth_identity",
+    "compare_bracket_age_densities",
+    "empirical_age_pmf",
+    "export_sfs_sim_panel",
     "harmonize_mie_age_band",
+    "impute_age_holdout_metrics",
     "income_moments",
+    "income_numeraire_from_sfs",
     "load_crea_avg_resale_price",
     "load_crea_spreadsheet_price_income_ratios",
     "load_local_paths",
@@ -42,12 +86,17 @@ __all__ = [
     "load_shs_tier_a",
     "load_shs_tier_b",
     "moments_wide",
+    "prepare_shs_mortgage_holders",
+    "prepare_shs_renters",
     "price_to_income_ratios",
     "require_dir",
     "require_file",
     "sfs_aggregate_moments",
     "sfs_distribution_moments",
     "shs_cy_moments",
+    "shs_mortgage_expenditure_share_percentiles",
+    "shs_renter_rent_share_percentiles",
+    "wealth_grid_max_from_panel",
     "wmean",
     "wquantile",
     "wshare",

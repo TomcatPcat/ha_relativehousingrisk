@@ -29,6 +29,12 @@ _RENAME = {
     "pretirme": "dem_retired",
     "psexmie": "dem_sex",
     "pnbearg": "dem_num_earners",
+    # Children presence (StatCan: 1=yes, 2=no, 9=not stated). Split ages ≤2016; 0–17 from 2019.
+    "pfsz0004": "dem_kids_0_4",
+    "pfsz0517": "dem_kids_5_17",
+    "pfsz0017": "dem_kids_0_17",
+    # MIE labour-force status (available 2016+; optional predictor)
+    "plfpdmeg": "dem_lfp_mie",
     "pwaotpen": "w_oth_ret_funds",
     "pwaprval": "w_hous_princ_res_val",
     "pwarppg": "w_pens_employer_val_gc",
@@ -205,6 +211,7 @@ def load_sfs(
     path: Optional[Union[str, Path]] = None,
     *,
     years: Optional[Sequence[int]] = None,
+    price_base_year: Optional[int] = 2019,
 ) -> pd.DataFrame:
     """
     Load the SFS 1999–2023 panel and build the ex-auto wealth identity.
@@ -215,6 +222,10 @@ def load_sfs(
         CSV path. Default from :func:`load_local_paths`.
     years :
         Subset of survey years (default all SFS waves in the panel).
+    price_base_year :
+        If set (default **2019**), CPI-deflate all dollar columns to that
+        year's dollars (calendar-year mean CPI from the macro returns panel).
+        Pass ``None`` to keep nominal survey CAD.
     """
     if path is None:
         path = load_local_paths()["sfs_panel"]
@@ -253,7 +264,77 @@ def load_sfs(
     keep_years = tuple(years) if years is not None else SFS_YEARS
     out = out[out["year"].isin(keep_years)].copy()
     out = build_wealth_identity(out)
+    out = add_household_flags(out)
+
+    if price_base_year is not None:
+        from .units import SFS_DOLLAR_COLS, deflate_dollar_columns
+
+        out = deflate_dollar_columns(
+            out, SFS_DOLLAR_COLS, base_year=int(price_base_year), inplace=True
+        )
+
     return out.reset_index(drop=True)
+
+
+def _yes_no_flag(s: pd.Series) -> pd.Series:
+    """Map StatCan 1/2/9-style codes to boolean with NA for not stated."""
+    x = pd.to_numeric(s, errors="coerce")
+    out = pd.Series(pd.NA, index=s.index, dtype="boolean")
+    out = out.mask(x == 1, True)
+    out = out.mask(x == 2, False)
+    return out
+
+
+def add_household_flags(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Derive ``has_child``, ``has_earner``, and scrub demographic code columns.
+
+    Children: prefer split 0–4 / 5–17 when present; else ``dem_kids_0_17``.
+    """
+    out = df.copy()
+    for c in ("dem_kids_0_4", "dem_kids_5_17", "dem_kids_0_17"):
+        if c in out.columns:
+            out[c] = pd.to_numeric(out[c], errors="coerce")
+
+    kids_parts: list[pd.Series] = []
+    if "dem_kids_0_4" in out.columns:
+        kids_parts.append(_yes_no_flag(out["dem_kids_0_4"]))
+    if "dem_kids_5_17" in out.columns:
+        kids_parts.append(_yes_no_flag(out["dem_kids_5_17"]))
+    if kids_parts:
+        # Any yes → True; all False → False; else NA
+        stacked = pd.concat(kids_parts, axis=1)
+        any_yes = stacked.eq(True).any(axis=1)
+        all_false = stacked.notna().all(axis=1) & stacked.eq(False).all(axis=1)
+        has_child = pd.Series(pd.NA, index=out.index, dtype="boolean")
+        has_child = has_child.mask(any_yes, True)
+        has_child = has_child.mask(all_false, False)
+    elif "dem_kids_0_17" in out.columns:
+        has_child = _yes_no_flag(out["dem_kids_0_17"])
+    else:
+        has_child = pd.Series(pd.NA, index=out.index, dtype="boolean")
+
+    # Fill gaps with 0–17 when split missing (2019+)
+    if "dem_kids_0_17" in out.columns:
+        fill = _yes_no_flag(out["dem_kids_0_17"])
+        has_child = has_child.fillna(fill)
+
+    out["has_child"] = has_child
+
+    if "dem_num_earners" in out.columns:
+        ne = pd.to_numeric(out["dem_num_earners"], errors="coerce")
+        # Code 9 = not stated in some waves
+        ne = ne.mask(ne >= 9, np.nan)
+        out["dem_num_earners"] = ne
+        out["has_earner"] = (ne >= 1).astype("boolean")
+        out.loc[ne.isna(), "has_earner"] = pd.NA
+    else:
+        out["has_earner"] = pd.Series(pd.NA, index=out.index, dtype="boolean")
+
+    if "dem_lfp_mie" in out.columns:
+        out["dem_lfp_mie"] = pd.to_numeric(out["dem_lfp_mie"], errors="coerce")
+
+    return out
 
 
 def sfs_aggregate_moments(

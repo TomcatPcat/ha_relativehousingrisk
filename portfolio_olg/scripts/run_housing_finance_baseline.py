@@ -19,18 +19,18 @@ def main() -> None:
     out_dir = ROOT / "output"
     out_dir.mkdir(exist_ok=True)
 
-    # Fast smoke grids
+    # Grids cover above weighted SFS p95 of m/h (mean-2019-income units)
     ret = CanadaReturnParams(n_f=3, n_h=3, sigma_f=0.16, sigma_h=0.10, corr=0.35)
     par = HousingFinanceParams(
         T=6,
-        Nm=14,
-        Nh=10,
+        Nm=28,
+        Nh=20,
         Nz=3,
         n_c=10,
         simN=1500,
         returns=ret,
-        m_max=6.0,
-        h_max=4.0,
+        m_max=22.0,
+        h_max=14.0,
     )
     model = HousingFinanceModel(par)
     print("Solving housing-finance life-cycle DP...")

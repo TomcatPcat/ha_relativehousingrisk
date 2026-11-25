@@ -173,6 +173,16 @@ s_{t+1}\sim\Pi^r(\,\cdot\mid s_t),
 
 with \(R^f_{t+1}=R^f(s_{t+1})\) and \(R^h_{t+1}=R^h(s_{t+1})\).
 
+Optional **return taxes** `tau_m` / `tau_h` (callables or scalars; default 0)
+tax excess returns before the law of motion:
+
+\[
+R^{\mathrm{net}} = 1+(R-1)\,(1-\tau_\cdot).
+\]
+
+These are distinct from `tau`, the housing **adjustment transaction cost**.
+Detailed capital-gains / primary-residence / mortgage tax schedules are TODO.
+
 ---
 
 ## 6. Bellman equations

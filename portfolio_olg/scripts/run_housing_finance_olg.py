@@ -36,15 +36,15 @@ def run_olg(
     )
     par = HousingFinanceParams(
         T=6,
-        Nm=12,
-        Nh=8,
+        Nm=20,
+        Nh=14,
         Nz=3,
         n_c=8,
         simN=agents_per_cohort,
         sim_seed=seed,
         returns=ret,
-        m_max=6.0,
-        h_max=4.0,
+        m_max=22.0,
+        h_max=14.0,
     )
     model = HousingFinanceModel(par)
     model.solve()

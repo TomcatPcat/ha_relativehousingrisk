@@ -19,6 +19,7 @@ from ..age_grid import (
 from ..returns_ca import CanadaReturnParams, JointReturnChain, discretize_canada_returns
 from . import solve as solve_mod
 from .income_age import build_age_income_factors
+from .taxes import effective_return_grids, resolve_tax_fn, zero_return_tax
 
 
 def _rouwenhorst_income(rho: float, sigma: float, n: int) -> tuple:
@@ -53,10 +54,12 @@ class HousingFinanceParams:
     h_ubar: float = 0.05
     tau: float = 0.06
     delta: float = 0.02
-    Nm: int = 18
-    Nh: int = 12
-    m_max: float = 8.0
-    h_max: float = 5.0
+    # Wealth grids: defaults cover above weighted SFS p95 of financial /
+    # housing net worth in mean-2019-income units (~m≈20.7, h≈13.1).
+    Nm: int = 28
+    Nh: int = 20
+    m_max: float = 22.0
+    h_max: float = 14.0
     Nz: int = 3
     rho_z: float = 0.9
     sigma_z: float = 0.15
@@ -69,6 +72,11 @@ class HousingFinanceParams:
     # De Nardi warm-glow bequest (phi=0 → consume all at terminal age)
     bequest_phi: float = 0.0
     bequest_k: float = 1e-4
+    # Tax on excess financial / housing returns (callable or scalar; default 0).
+    # Signature: tau_*(*, asset, i_r, R, **kwargs) -> rate in [0, 1].
+    # Distinct from ``tau`` (housing adjustment transaction cost).
+    tau_m: object = None
+    tau_h: object = None
 
 
 class HousingFinanceModel:
@@ -120,8 +128,16 @@ class HousingFinanceModel:
         self.z_grid, self.Pi_z = _rouwenhorst_income(
             self.rho_z_period, self.sigma_z_period, par.Nz
         )
-        self.Rf = self.return_chain.Rf
-        self.Rh = self.return_chain.Rh
+        self.Rf_pretax = np.asarray(self.return_chain.Rf, dtype=float).copy()
+        self.Rh_pretax = np.asarray(self.return_chain.Rh, dtype=float).copy()
+        self.tau_m_fn = resolve_tax_fn(getattr(par, "tau_m", None))
+        self.tau_h_fn = resolve_tax_fn(getattr(par, "tau_h", None))
+        self.Rf, self.Rh = effective_return_grids(
+            self.Rf_pretax,
+            self.Rh_pretax,
+            self.tau_m_fn,
+            self.tau_h_fn,
+        )
         self.Pi_r = self.return_chain.Pi
         self.y_age_factor = build_age_income_factors(
             self.ages, profile=par.age_income_profile

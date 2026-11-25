@@ -5,6 +5,7 @@ from .income_age import build_age_income_factors, inc_age_deterministic
 from .initial import InitialDistribution, InitialSample, ages_to_period_index
 from .model import HousingFinanceModel, HousingFinanceParams
 from .simulate import simulate_cohort, simulate_panel
+from .taxes import after_tax_gross_return, effective_return_grids, zero_return_tax
 from .utility import bequest_u, bequest_wealth, u
 
 __all__ = [
@@ -22,4 +23,7 @@ __all__ = [
     "simulate_panel",
     "DecisionSimulation",
     "DecisionSimulationResult",
+    "after_tax_gross_return",
+    "effective_return_grids",
+    "zero_return_tax",
 ]
