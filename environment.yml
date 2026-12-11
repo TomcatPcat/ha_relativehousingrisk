@@ -3,15 +3,18 @@ channels:
   - conda-forge
   - defaults
 dependencies:
-  - python>=3.9,<3.13
-  - numpy
-  - scipy
-  - matplotlib
-  - pandas
-  - numba
+  # Pin Python 3.10: econ-ark==0.14.1 requires numba<0.59, which does not
+  # support 3.12; on 3.11 current interpolation wants numba>=0.59.1.
+  - python=3.10
+  - numpy>=1.22,<2
+  - scipy>=1.9
+  - matplotlib>=3.5
+  - pandas>=1.4,<2.3
+  - numba>=0.56,<0.59
   - jupyter
   - pip
   - pip:
+      - interpolation==2.2.4
       - econ-ark==0.14.1
       - EconModel
       - ConSav
