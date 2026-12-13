@@ -1,7 +1,7 @@
 """Canadian housing + liquid financial life-cycle model."""
 
 from .decision_simulation import DecisionSimulation, DecisionSimulationResult
-from .income_age import build_age_income_factors, inc_age_deterministic
+from .income_age import build_age_income_factors, inc_age_deterministic, sfs_net_income_g
 from .initial import InitialDistribution, InitialSample, ages_to_period_index
 from .model import HousingFinanceModel, HousingFinanceParams
 from .simulate import simulate_cohort, simulate_panel
@@ -15,6 +15,7 @@ __all__ = [
     "bequest_u",
     "bequest_wealth",
     "inc_age_deterministic",
+    "sfs_net_income_g",
     "build_age_income_factors",
     "InitialSample",
     "InitialDistribution",

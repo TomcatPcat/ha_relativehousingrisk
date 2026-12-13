@@ -98,10 +98,12 @@ factor \(z_t\) (unit-normalized Rouwenhorst; `rho_z`, `sigma_z`, `Nz`):
 y_t = e^{g(\mathrm{age}(t))}\,z_t.
 \]
 
-The placeholder \(g(\cdot)=\) `inc_age_deterministic(age)` is **identically zero**
-until data are supplied. Override with `HousingFinanceParams.age_income_profile`
-(length-\(T\) array of log effects \(g_t\)). Multiplicative factors are stored as
-`model.y_age_factor`.
+Default \(g(\cdot)\) is the SFS 11283 Deaton–Paxson profile for real mean
+**net** income (`params/age_income_profile_sfs11283.csv`), interpolated onto
+`model.ages` and pinned at age 25 (`sfs_net_income_g`). Override with
+`HousingFinanceParams.age_income_profile` (length-\(T\) array of log effects
+\(g_t\); an array of zeros restores a flat profile). Multiplicative factors
+are stored as `model.y_age_factor`.
 
 ---
 
@@ -393,7 +395,7 @@ shares) are computed on the cross-section each calendar date
 
 - Mortgages / LTV / amortization → see `../housing_mortgage/`
 - General-equilibrium house prices
-- Estimated \(g(\mathrm{age})\) from Canadian earnings data (profile hook ready)
+- Estimated \(g(\mathrm{age})\) is the SFS 11283 net-income profile (see §3); a richer earnings process can still replace it
 - Estimated Canadian SMM (targets file is a placeholder only; optimizer not wired)
 - Housing/financial split in bequest wealth (aggregator hook ready)
 
@@ -404,7 +406,7 @@ shares) are computed on the cross-section each calendar date
 | Piece | Location |
 |-------|----------|
 | Age / period mapping | `src/age_grid.py` |
-| Age-income placeholder \(g(\mathrm{age})\) | `src/housing_finance/income_age.py` |
+| Age-income \(g(\mathrm{age})\) (SFS net) | `src/housing_finance/income_age.py` |
 | Utility + bequest | `src/housing_finance/utility.py` |
 | VFI keep/adjust / terminal | `src/housing_finance/solve.py` |
 | Grids / solve / simulate API | `src/housing_finance/model.py` |
