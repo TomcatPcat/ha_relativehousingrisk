@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Dict, Literal, Optional, Union
 
 import numpy as np
@@ -46,13 +47,7 @@ def _resolve_initial(
         return sample
     dist = distribution or InitialDistribution(mixed_ages=mixed_ages)
     if force_young:
-        dist = InitialDistribution(
-            m_low=dist.m_low,
-            m_high=dist.m_high,
-            h_low=dist.h_low,
-            h_high=dist.h_high,
-            mixed_ages=False,
-        )
+        dist = replace(dist, mixed_ages=False)
     sample = dist.draw(n, rng, Nz=Nz, Nr=Nr, T=par.T)
     sample.validate_bounds(Nz=Nz, Nr=Nr, T=par.T)
     return sample

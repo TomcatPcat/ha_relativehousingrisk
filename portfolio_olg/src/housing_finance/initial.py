@@ -2,11 +2,35 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional, Sequence, Union
+from typing import Any, Dict, Literal, Optional, Sequence, Union
 
 import numpy as np
+
+HurdleVintage = Literal["pooled", "2019"]
+InitialFamily = Literal["hurdle", "uniform"]
+
+_HURDLE_PARAMS_PATH = (
+    Path(__file__).resolve().parents[2] / "params" / "young_wealth_hurdle.json"
+)
+
+
+def load_young_wealth_hurdle(
+    vintage: HurdleVintage = "pooled",
+    path: Optional[Union[str, Path]] = None,
+) -> Dict[str, Any]:
+    """Load fitted hurdle parameters for young starting wealth."""
+    params_path = Path(path) if path is not None else _HURDLE_PARAMS_PATH
+    blob = json.loads(params_path.read_text())
+    vintages = blob["vintages"]
+    if vintage not in vintages:
+        raise ValueError(f"unknown hurdle vintage {vintage!r}; have {sorted(vintages)}")
+    out = dict(vintages[vintage])
+    out["caps"] = dict(blob.get("caps", {}))
+    out["vintage"] = vintage
+    return out
 
 
 def ages_to_period_index(
@@ -190,12 +214,18 @@ class InitialSample:
 @dataclass
 class InitialDistribution:
     """
-    Placeholder draw distribution for initial states.
+    Draw distribution for initial states ``(m, h)``.
 
-    Mirrors the previous hard-coded cohort uniforms; replace later with
-    estimated Canadian cross-section distributions.
+    Default ``family="hurdle"`` is the SFS ages 25–29 fit: a four-cell
+    mixture of zeros and conditional lognormals, then capped at the
+    housing-finance grids. ``family="uniform"`` restores the old
+    independent uniforms. ``vintage="2019"`` uses the 2019-only fit.
     """
 
+    family: InitialFamily = "hurdle"
+    vintage: HurdleVintage = "pooled"
+    m_max: float = 22.0
+    h_max: float = 14.0
     m_low: float = 0.2
     m_high: float = 1.5
     h_low: float = 0.0
@@ -203,6 +233,51 @@ class InitialDistribution:
     # If True and T given, draw t_age uniform on 0..T-1 (mixed-age panel).
     # If False, all agents start at t_age=0 (young cohort).
     mixed_ages: bool = False
+
+    def _draw_uniform(self, n: int, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
+        m = rng.uniform(self.m_low, self.m_high, size=n)
+        h = rng.uniform(self.h_low, self.h_high, size=n)
+        return m, h
+
+    def _draw_hurdle(self, n: int, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
+        par = load_young_wealth_hurdle(self.vintage)
+        p00 = float(par["p00"])
+        p10 = float(par["p10"])
+        p01 = float(par["p01"])
+        u = rng.random(n)
+        m = np.zeros(n, dtype=float)
+        h = np.zeros(n, dtype=float)
+
+        i10 = (u >= p00) & (u < p00 + p10)
+        i01 = (u >= p00 + p10) & (u < p00 + p10 + p01)
+        i11 = u >= p00 + p10 + p01
+
+        n10 = int(i10.sum())
+        if n10:
+            m[i10] = np.exp(
+                rng.normal(par["m_given_h0"]["mu"], par["m_given_h0"]["sigma"], size=n10)
+            )
+        n01 = int(i01.sum())
+        if n01:
+            h[i01] = np.exp(
+                rng.normal(par["h_given_m0"]["mu"], par["h_given_m0"]["sigma"], size=n01)
+            )
+        n11 = int(i11.sum())
+        if n11:
+            z1 = rng.normal(size=n11)
+            z2 = rng.normal(size=n11)
+            rho = float(par["rho_logs"])
+            rho = float(np.clip(rho, -0.999, 0.999))
+            log_m = par["both_m"]["mu"] + par["both_m"]["sigma"] * z1
+            log_h = par["both_h"]["mu"] + par["both_h"]["sigma"] * (
+                rho * z1 + np.sqrt(1.0 - rho * rho) * z2
+            )
+            m[i11] = np.exp(log_m)
+            h[i11] = np.exp(log_h)
+
+        m = np.clip(m, 0.0, float(self.m_max))
+        h = np.clip(h, 0.0, float(self.h_max))
+        return m, h
 
     def draw(
         self,
@@ -214,8 +289,12 @@ class InitialDistribution:
         T: Optional[int] = None,
         t_age: Optional[np.ndarray] = None,
     ) -> InitialSample:
-        m = rng.uniform(self.m_low, self.m_high, size=n)
-        h = rng.uniform(self.h_low, self.h_high, size=n)
+        if self.family == "uniform":
+            m, h = self._draw_uniform(n, rng)
+        elif self.family == "hurdle":
+            m, h = self._draw_hurdle(n, rng)
+        else:
+            raise ValueError(f"unknown InitialDistribution family {self.family!r}")
         i_z = rng.integers(0, Nz, size=n)
         i_r = rng.integers(0, Nr, size=n)
         if t_age is not None:

@@ -352,7 +352,7 @@ state-dependent \(\sigma_f\) is not yet the default.
 ### Initial conditions
 
 - **`InitialSample`**: user-provided arrays (`m`, `h`, `i_z`, `i_r`, optional `t_age`); CSV stub via `from_placeholder_csv`.
-- **`InitialDistribution`**: placeholder draws (default uniforms); `mixed_ages=True` for panels.
+- **`InitialDistribution`**: default hurdle draw for young `(m, h)` from the SFS ages 25–29 fit (`params/young_wealth_hurdle.json`); `family="uniform"` restores the old independent uniforms; `vintage="2019"` uses the 2019-only fit; `mixed_ages=True` for panels. Draws are capped at `m_max=22`, `h_max=14`.
 
 ### Terminal age in panels
 
