@@ -33,6 +33,9 @@ def main() -> None:
         h_max=14.0,
     )
     model = HousingFinanceModel(par)
+    print("Age-income factors exp(g), SFS net income:")
+    for age, fac in zip(model.ages, model.y_age_factor):
+        print(f"  age {age:5.1f}  exp(g)={fac:.3f}")
     print("Solving housing-finance life-cycle DP...")
     model.solve()
     print(f"  V[0] mean={model.sol.V[0].mean():.4f}")

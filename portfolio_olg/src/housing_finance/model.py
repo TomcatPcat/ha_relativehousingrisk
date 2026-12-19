@@ -18,7 +18,7 @@ from ..age_grid import (
 )
 from ..returns_ca import CanadaReturnParams, JointReturnChain, discretize_canada_returns
 from . import solve as solve_mod
-from .income_age import build_age_income_factors
+from .income_age import build_age_income_factors, sfs_net_income_g
 from .taxes import effective_return_grids, resolve_tax_fn, zero_return_tax
 
 
@@ -67,7 +67,8 @@ class HousingFinanceParams:
     n_c: int = 12
     simN: int = 2_000
     sim_seed: int = 1
-    # Log age-income profile g_t of length T (None → inc_age_deterministic ≡ 0)
+    # Log age-income profile g_t of length T.
+    # None → SFS 11283 net-income g(age), interpolated onto the model ages.
     age_income_profile: Optional[Union[np.ndarray, Sequence[float]]] = None
     # De Nardi warm-glow bequest (phi=0 → consume all at terminal age)
     bequest_phi: float = 0.0
@@ -139,9 +140,10 @@ class HousingFinanceModel:
             self.tau_h_fn,
         )
         self.Pi_r = self.return_chain.Pi
-        self.y_age_factor = build_age_income_factors(
-            self.ages, profile=par.age_income_profile
-        )
+        profile = par.age_income_profile
+        if profile is None:
+            profile = sfs_net_income_g(self.ages)
+        self.y_age_factor = build_age_income_factors(self.ages, profile=profile)
         self.g_age = np.log(np.maximum(self.y_age_factor, 1e-300))
 
     def solve(self) -> None:

@@ -65,6 +65,12 @@ Interactive checks (recommended):
 jupyter notebook notebooks/02_run_and_check_housing_finance.ipynb
 ```
 
+Young starting wealth (SFS hurdle fit vs micro and cohort tables):
+
+```bash
+jupyter notebook notebooks/05_young_starting_wealth_hurdle.ipynb
+```
+
 Or scripts:
 
 ```bash

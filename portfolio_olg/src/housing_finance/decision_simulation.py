@@ -213,10 +213,11 @@ class DecisionSimulation:
         model: HousingFinanceModel,
     ) -> Dict[str, float]:
         """
-        Placeholder model moments for SMM.
+        Cohort and panel moments for a later criterion.
 
-        TODO: replace with data-aligned moment list (lifecycle profiles,
-        cross-section wealth shares, adjustment rates, return moments, etc.).
+        Income shape is imposed by g(age). ``cohort_housing_share`` and
+        ``cohort_nw_to_y`` are the unit-free gaps versus SFS (see
+        ``data/targets.example.yaml``). Still no optimizer.
         """
         wanted = (
             list(self.statistic_names)
@@ -249,6 +250,15 @@ class DecisionSimulation:
             stats["cohort_nw_age_min"] = float(wmean(nw[0], w2[0]))
             stats["cohort_nw_age_mid"] = float(wmean(nw[T // 2], w2[T // 2]))
             stats["cohort_nw_age_max"] = float(wmean(nw[-1], w2[-1]))
+            y = np.asarray(cohort["y"], dtype=float)
+            stats["cohort_mean_y"] = float(wmean(y.ravel(), w2.ravel()))
+            mean_h = float(wmean(h.ravel(), w2.ravel()))
+            mean_nw = stats["cohort_mean_net_worth"]
+            mean_y = stats["cohort_mean_y"]
+            stats["cohort_housing_share"] = (
+                mean_h / mean_nw if mean_nw else float("nan")
+            )
+            stats["cohort_nw_to_y"] = mean_nw / mean_y if mean_y else float("nan")
 
         if panel is not None:
             nw = np.asarray(panel["net_worth"], dtype=float)
