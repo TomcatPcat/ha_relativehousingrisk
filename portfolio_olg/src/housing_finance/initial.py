@@ -51,10 +51,12 @@ class InitialSample:
     """
     Cross-section of N agents at a simulation start.
 
-    Required: liquid cash-on-hand ``m``, housing ``h``, income index ``i_z``,
-    return index ``i_r``. Optional ``t_age`` is the life-cycle period index
-    (needed for mixed-age panels; ignored / forced to 0 for young cohorts).
-    Optional ``weight`` is a per-agent sample weight (default ones).
+    Required: initial liquid wealth ``m``, housing ``h``, income index ``i_z``,
+    return index ``i_r``. In the first simulated period, cash-on-hand is this
+    wealth plus that period's labor income. Optional ``t_age`` is the
+    life-cycle period index (needed for mixed-age panels; ignored / forced to 0
+    for young cohorts). Optional ``weight`` is a per-agent sample weight
+    (default ones).
     """
 
     m: np.ndarray
@@ -220,6 +222,7 @@ class InitialDistribution:
     mixture of zeros and conditional lognormals, then capped at the
     housing-finance grids. ``family="uniform"`` restores the old
     independent uniforms. ``vintage="2019"`` uses the 2019-only fit.
+    The first simulated period endows cash-on-hand as this ``m`` plus labor income.
     """
 
     family: InitialFamily = "hurdle"

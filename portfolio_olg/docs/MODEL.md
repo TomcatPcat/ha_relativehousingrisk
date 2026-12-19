@@ -116,6 +116,13 @@ are stored as `model.y_age_factor`.
    \(h^{\mathrm{end}}_t\) carry forward.
 5. Next period: draw \(z_{t+1}\), \(s_{t+1}\); law of motion below.
 
+Initial wealth draws are liquid financial assets. In the first simulated
+period, cash-on-hand is endowed as those assets plus that period's labor
+income, \(m_0=\text{assets}_0+y_0\). Later periods already receive labor
+income through the law of motion below. The same first-period endowment
+is applied when a panel replaces a terminal-age agent with a new young
+household.
+
 ### Keep
 
 \[
@@ -351,7 +358,7 @@ state-dependent \(\sigma_f\) is not yet the default.
 
 ### Initial conditions
 
-- **`InitialSample`**: user-provided arrays (`m`, `h`, `i_z`, `i_r`, optional `t_age`); CSV stub via `from_placeholder_csv`.
+- **`InitialSample`**: user-provided arrays (`m`, `h`, `i_z`, `i_r`, optional `t_age`); CSV stub via `from_placeholder_csv`. Here `m` is initial liquid wealth. The first simulated period adds that period's labor income.
 - **`InitialDistribution`**: default hurdle draw for young `(m, h)` from the SFS ages 25–29 fit (`params/young_wealth_hurdle.json`); `family="uniform"` restores the old independent uniforms; `vintage="2019"` uses the 2019-only fit; `mixed_ages=True` for panels. Draws are capped at `m_max=22`, `h_max=14`.
 
 ### Terminal age in panels

@@ -92,6 +92,16 @@ def _labor_income_next(
     return _labor_income(model, t_age_next, i_zp)
 
 
+def _cash_on_hand(
+    model: "HousingFinanceModel",
+    m_assets: np.ndarray,
+    t_age: np.ndarray,
+    i_z: np.ndarray,
+) -> np.ndarray:
+    """First-period cash-on-hand: initial liquid wealth plus labor income."""
+    return np.asarray(m_assets, dtype=float) + _labor_income(model, t_age, i_z)
+
+
 def _policies_at_ages(
     model: "HousingFinanceModel",
     t_age: np.ndarray,
@@ -170,7 +180,13 @@ def simulate_cohort(
         force_young=True,
         mixed_ages=False,
     )
-    m = sample.m.copy()
+    t_age0 = (
+        sample.t_age.copy()
+        if sample.t_age is not None
+        else np.zeros(N, dtype=int)
+    )
+    # First period: endow initial wealth plus that period's labor income.
+    m = _cash_on_hand(model, sample.m, t_age0, sample.i_z)
     h = sample.h.copy()
     i_z = sample.i_z.copy()
     i_r = sample.i_r.copy()
@@ -291,11 +307,11 @@ def simulate_panel(
     if sample.t_age is None:
         sample.t_age = rng.integers(0, T, size=N)
 
-    m = sample.m.copy()
+    t_age = sample.t_age.copy()
+    m = _cash_on_hand(model, sample.m, t_age, sample.i_z)
     h = sample.h.copy()
     i_z = sample.i_z.copy()
     i_r = sample.i_r.copy()
-    t_age = sample.t_age.copy()
     alive = np.ones(N, dtype=bool)
     weight = (
         sample.weight.copy()
@@ -380,7 +396,12 @@ def simulate_panel(
                     n_rep, rng, Nz=par.Nz, Nr=int(model.Rf.size), T=T
                 )
                 idxs = np.where(terminal_mask)[0]
-                m[idxs] = repl.m
+                m[idxs] = _cash_on_hand(
+                    model,
+                    repl.m,
+                    np.zeros(n_rep, dtype=int),
+                    repl.i_z,
+                )
                 h[idxs] = repl.h
                 i_z[idxs] = repl.i_z
                 i_r[idxs] = repl.i_r
