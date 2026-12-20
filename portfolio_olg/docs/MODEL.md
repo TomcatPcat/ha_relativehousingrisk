@@ -400,7 +400,7 @@ shares) are computed on the cross-section each calendar date
 
 ## 11. Out of scope (this subproject)
 
-- Mortgages / LTV / amortization → see `../housing_mortgage/`
+- Mortgages / LTV / amortization: necessity and feasibility of a debt state are discussed in [`MORTGAGE_STATE.md`](MORTGAGE_STATE.md). The durable-model scaffold remains in `../housing_mortgage/`.
 - General-equilibrium house prices
 - Estimated \(g(\mathrm{age})\) is the SFS 11283 net-income profile (see §3); a richer earnings process can still replace it
 - Estimated Canadian SMM (targets file is a placeholder only; optimizer not wired)
