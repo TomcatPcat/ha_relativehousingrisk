@@ -302,3 +302,172 @@ The feasibility question is also separate from necessity:
 
 No change to the solver, the grids, amortization, rent, default, or
 calibration follows from this note.
+
+---
+
+## 5. LTV-grid translation functions
+
+This section specifies the accounting that would control the mortgage
+balance if the extra state is a sparse LTV grid. It is a translation
+design. It does not change the solver, and it does not settle the
+necessity question in §2.
+
+In this design, \(h\) is gross house value. Housing services and the
+housing law of motion continue to use \(h\). Net housing equity is
+derived from \(h\) and the loan. The payment rule is contractual
+interest and scheduled principal only. There is no extra prepayment.
+
+### 5.1 Identities at a common measurement date
+
+LTV and house value recover the balance only when both are measured at
+the same date:
+
+\[
+b = \mathrm{LTV}\times h,
+\qquad
+\text{equity} = h - b = h(1-\mathrm{LTV}),
+\]
+
+\[
+\text{sale proceeds} = (1-\tau)h - b,
+\qquad
+W = m + h - b.
+\]
+
+If \(h = 0\), LTV is 0 when the balance is 0. The LTV grid includes 0.
+It also extends above the origination cap, because a later decline in
+house value can raise LTV above the purchase limit.
+
+### 5.2 Timing
+
+1. Enter with gross house value \(h\) and \(\mathrm{LTV}\).
+2. Recover \(b = \mathrm{LTV}\times h\).
+3. Keep: deduct the contractual payment on \(b\) from liquid resources,
+   then choose consumption and saving. The house is unchanged until the
+   between-period update.
+4. Adjust: repay \(b\) from sale proceeds, then choose new gross house
+   value and new LTV. The new balance is the new LTV times the new house
+   value. The first contractual payment on a new loan is due in the
+   following period.
+5. Update the house with the housing return and depreciation.
+6. Rebuild LTV from the post-payment balance and the updated house
+   value, before the next period recovers a balance.
+
+```mermaid
+flowchart TD
+  enter["Enter with h and LTV"] --> recover["Recover b = LTV times h"]
+  recover --> branch{"Keep or adjust"}
+  branch -->|Keep| pay["Contractual payment on b"]
+  branch -->|Adjust| sell["Repay b from sale proceeds"]
+  sell --> originate["Choose new h and new LTV"]
+  originate --> newLoan["New b = new LTV times new h"]
+  pay --> house["Next h from Rh and delta"]
+  newLoan --> house
+  house --> rebuild["Rebuild LTV = post-payment b / next h"]
+```
+
+After payment and the house update, LTV is rebuilt before the next
+balance is recovered. Carrying the old LTV forward and multiplying it
+by the new house value would make the loan move with the house.
+Principal repayment lowers the balance. Appreciation raises house value
+and lowers LTV. Depreciation lowers house value and raises LTV.
+
+### 5.3 Translation functions
+
+| Function | Role |
+|----------|------|
+| `balance_from_ltv(ltv, h)` | Recover \(b = \mathrm{LTV}\times h\). |
+| `ltv_from_balance(b, h)` | Rebuild \(\mathrm{LTV} = b/h\) after the balance and the house have both moved. |
+| `equity_from_ltv(ltv, h)` | Net housing equity \(h(1-\mathrm{LTV})\). |
+| `sale_proceeds(h, ltv, tau)` | Cash released by a sale after repaying the loan, \((1-\tau)h - b\). |
+| `contractual_payment(b, rate, remaining_term, period_years)` | Cash due over the model period, split into interest and principal. |
+| `balance_after_payment(b, payment, rate, period_years)` | Post-payment balance, floored at zero. |
+| `next_house(h, Rh, delta)` | \(h' = R^h(1-\delta)h\), the current housing law of motion. |
+| `next_ltv(...)` | Compose payment, balance update, house update, and LTV rebuild. |
+| `origination_feasible(m, sale_proceeds, h_new, ltv_new, ltv_max)` | Down payment, LTV cap, and cash constraint at purchase. |
+
+On keep, the contractual payment is deducted from liquid resources
+before consumption. If cash-on-hand cannot cover the payment, the keep
+branch is infeasible at that node. On adjust, sale proceeds can be
+negative when the loan plus the transaction cost exceeds the house
+value. The household then needs liquid wealth to close the sale. A
+purchase is feasible when
+
+\[
+\mathrm{LTV}^{\mathrm{new}} \le \lambda,
+\qquad
+m + \text{sale proceeds} \ge h^{\mathrm{new}}(1-\mathrm{LTV}^{\mathrm{new}}).
+\]
+
+The down payment is \(h^{\mathrm{new}}(1-\mathrm{LTV}^{\mathrm{new}})\).
+The origination cap \(\lambda\) binds only on the purchase date. Later
+LTV can move above \(\lambda\) when house value falls.
+
+### 5.4 Contractual payment and remaining term
+
+LTV and gross \(h\) recover the current balance. A contractual
+amortization payment also depends on the remaining term. Two owners
+with the same balance can owe different payments if one loan has more
+years left.
+
+The specification carries remaining term as a discrete counter
+alongside the LTV grid. The counter resets to the contractual
+amortization length at origination and declines by `period_years` each
+model step. The sparse grid remains on LTV. Remaining term is a
+schedule index, and the balance itself is still recovered from LTV and
+gross house value.
+
+A balance-only payment rule is the alternative. For example, the
+payment could be a fixed share of the current balance, or an annuity
+payment computed as if every loan had the same remaining horizon. That
+rule avoids the counter. It departs from a fixed amortization schedule,
+because the payment no longer depends on how long the household has
+held the loan.
+
+Default \(T = 8\) implies `period_years` \(\approx 7.86\). The payment
+function is the contractual amount due over that model period. The
+annual contract rate is compounded to the model period, and the
+annuity payment is computed at that frequency from the current balance
+and the remaining term. This records the resources absorbed by the loan
+and the principal repaid over several years. It does not represent a
+monthly liquidity constraint.
+
+On keep, the period update is:
+
+\[
+\begin{aligned}
+b_t &= \mathrm{LTV}_t\, h_t,\\
+\mathrm{pay}_t &= \text{contractual payment on }(b_t, \text{remaining term}_t),\\
+b^{\mathrm{end}}_t &= \text{balance after that payment},\\
+h_{t+1} &= R^h_{t+1}(1-\delta)h_t,\\
+\mathrm{LTV}_{t+1} &= b^{\mathrm{end}}_t / h_{t+1}.
+\end{aligned}
+\]
+
+On adjust, the old loan is repaid at sale. The new balance is
+\(b^{\mathrm{new}} = \mathrm{LTV}^{\mathrm{new}} h^{\mathrm{new}}\),
+remaining term resets, and the between-period house update still
+rebuilds LTV before the next decision date:
+
+\[
+h_{t+1} = R^h_{t+1}(1-\delta)h^{\mathrm{new}},
+\qquad
+\mathrm{LTV}_{t+1} = b^{\mathrm{new}} / h_{t+1}.
+\]
+
+The purchase-period balance is unchanged until the first contractual
+payment in the following period. House-value changes between purchase
+and that next date still move LTV.
+
+### 5.5 Interpolation
+
+The rebuilt LTV will usually fall between grid points. Continuation
+values would then be interpolated in LTV, as well as in liquid wealth
+and gross house value. The current solver interpolates in \((m, h)\)
+only. That solver change is outside this note.
+
+A coarse LTV step implies a larger dollar error on a more expensive
+house, because \(b = \mathrm{LTV}\times h\). The translation functions
+keep that scaling explicit: the grid stores the ratio, and every
+payment, sale, and equity calculation first recovers the dollar
+balance.
