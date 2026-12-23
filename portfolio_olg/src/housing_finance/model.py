@@ -70,6 +70,8 @@ class HousingFinanceParams:
     max_amort_years: float = 25.0
     # Starter payment screen on current after-tax income.
     pti_max: float = 0.40
+    # Annual tax on the value of the occupied house. Scaled by period length.
+    housing_tax: float = 0.01
     ltv_grid: Optional[Union[np.ndarray, Sequence[float]]] = None
     # Wealth grids: defaults cover above weighted SFS p95 of financial /
     # housing net worth in mean-2019-income units (~m≈20.7, h≈13.1).
@@ -176,6 +178,10 @@ class HousingFinanceModel:
             else 1.0
         )
         self.y_period_factor = self.y_age_factor * self.income_period_scale
+        # Annual housing-tax rate, scaled to the model period like rent.
+        self.housing_tax_period = float(par.housing_tax) * float(
+            self.income_period_scale
+        )
         # Period rent at each age and income state. Charged only when h_end = 0.
         self.rent_period = np.vstack(
             [
@@ -218,6 +224,7 @@ class HousingFinanceModel:
             par.bequest_phi,
             par.bequest_k,
             self.rent_period[T - 1],
+            float(self.housing_tax_period),
         )
         V[T - 1] = Vt
         c_pol[T - 1] = ct
@@ -258,6 +265,7 @@ class HousingFinanceModel:
                 par.max_amort_years,
                 par.pti_max,
                 self.rent_period[t],
+                float(self.housing_tax_period),
             )
             V[t] = Vt
             c_pol[t] = ct

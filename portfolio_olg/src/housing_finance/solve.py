@@ -131,12 +131,14 @@ def solve_period(
     max_amort_years,
     pti_max,
     rent_by_z,
+    housing_tax_rate,
 ):
     """
     Solve one age given continuation V_next[m, h, ltv, z, r].
 
     ``rent_by_z`` is period rent at this age for each income state. It is
     paid only when the household ends the period with ``h = 0``.
+    ``housing_tax_rate`` is the period tax on the occupied house value.
 
     Returns V, c_pol, h_pol, ltv_pol, adj_pol, die_pol.
     """
@@ -182,8 +184,11 @@ def solve_period(
                         rent = rent_by_z[i_z]
 
                         # ---- keep ----
-                        # Owners pay the mortgage. Renters (h = 0) pay rent.
-                        housing_cost = pay if h > 1e-14 else rent
+                        # Owners pay the mortgage and the housing tax.
+                        # Renters (h = 0) pay rent.
+                        housing_cost = (
+                            pay + housing_tax_rate * h if h > 1e-14 else rent
+                        )
                         cash_keep = m - housing_cost
                         if cash_keep > 1e-10:
                             for ic in range(n_c):
@@ -276,6 +281,8 @@ def solve_period(
                                     need = purchase_cash_need(h_new, ltv_new, tau_fixed)
                                     if h_new <= 1e-14:
                                         need = need + rent
+                                    else:
+                                        need = need + housing_tax_rate * h_new
                                     rest = liquid - need
                                     if rest < -1e-12:
                                         continue
@@ -410,6 +417,7 @@ def solve_terminal(
     bequest_phi,
     bequest_k,
     rent_by_z,
+    housing_tax_rate,
 ):
     """Last period: sell housing, repay the loan, choose c vs bequest."""
     nm = grid_m.size
@@ -431,7 +439,12 @@ def solve_terminal(
                 balance = balance_from_ltv(ltv, h)
                 for i_z in range(nz):
                     rent = rent_by_z[i_z] if h <= 1e-14 else 0.0
-                    X = bequest_wealth(grid_m[i_m], h, tau, tau_fixed, balance) - rent
+                    tax = housing_tax_rate * h if h > 1e-14 else 0.0
+                    X = (
+                        bequest_wealth(grid_m[i_m], h, tau, tau_fixed, balance)
+                        - rent
+                        - tax
+                    )
                     died = 0.0
                     if h <= 1e-14 and X < -1e-10:
                         # Rent exceeds cash-on-hand.

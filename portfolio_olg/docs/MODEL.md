@@ -120,11 +120,12 @@ income.
 1. Enter with \((m_t,h_t,\mathrm{LTV}_t,z_t,s_t)\) and recover
    \(b_t=\mathrm{LTV}_t h_t\).
 2. Choose **keep** or **adjust** housing (discrete margin).
-3. On keep, pay the contractual mortgage amount due over the period if the
-   house is owned, or period rent if \(h_t=0\), then choose consumption. On
-   adjust, repay the old loan from sale proceeds and choose new gross house
-   value and new LTV. A household that ends the period with \(h=0\) pays
-   period rent.
+3. On keep, pay the contractual mortgage amount due over the period and the
+   housing tax if the house is owned, or period rent if \(h_t=0\), then
+   choose consumption. On adjust, repay the old loan from sale proceeds and
+   choose new gross house value and new LTV. A household that ends the period
+   owning a house pays the housing tax on that house. A household that ends
+   the period with \(h=0\) pays period rent.
 4. End-of-period liquid saving \(a_t\ge 0\), housing \(h^{\mathrm{end}}_t\),
    and the post-decision LTV carry forward.
 5. Next period: update the house, rebuild LTV from the post-payment balance
@@ -184,6 +185,23 @@ If rent exceeds cash-on-hand, and no owned-housing choice is feasible, the
 household dies: consumption is \(10^{-12}\), assets are liquidated, and there
 is no continuation value.
 
+### Housing tax
+
+An owner pays a tax on the value of the house occupied at the end of the
+period:
+
+\[
+\mathrm{tax}_t
+=
+\tau^{h}\,\Delta\, h^{\mathrm{end}}_t
+\quad\text{if }h^{\mathrm{end}}_t>0,
+\]
+
+and \(\mathrm{tax}_t=0\) for a renter. The annual rate is
+\(\tau^{h}=0.01\) (`housing_tax`). The tax is paid from cash-on-hand in the
+same budget as consumption. It is not a transaction cost and it does not
+change the house value carried forward.
+
 ### Keep
 
 \[
@@ -191,11 +209,12 @@ is no continuation value.
 \quad\text{if }h_t>0,
 \]
 
-and \(\mathrm{pay}_t\) is period rent if \(h_t=0\).
+and \(\mathrm{pay}_t\) is period rent if \(h_t=0\). An owner also pays
+\(\mathrm{tax}_t=\tau^{h}\Delta h_t\).
 
 \[
-c_t\in(0,m_t-\mathrm{pay}_t],\qquad
-a_t=m_t-\mathrm{pay}_t-c_t\ge 0,\qquad
+c_t\in(0,m_t-\mathrm{pay}_t-\mathrm{tax}_t],\qquad
+a_t=m_t-\mathrm{pay}_t-\mathrm{tax}_t-c_t\ge 0,\qquad
 h^{\mathrm{end}}_t=h_t.
 \]
 
@@ -217,6 +236,7 @@ purchase also pays \(\tau^{\mathrm{fix}}\):
 \[
 c_t+a_t+h^{\mathrm{new}}_t(1-\mathrm{LTV}^{\mathrm{new}}_t)
 +\tau^{\mathrm{fix}}\mathbf{1}\{h^{\mathrm{new}}_t>0\}
++\mathrm{tax}_t
 +\mathrm{rent}_t\mathbf{1}\{h^{\mathrm{new}}_t=0\}=x_t,
 \]
 
@@ -225,7 +245,8 @@ a_t\ge 0,\quad c_t>0,\quad
 \mathrm{LTV}^{\mathrm{new}}_t\le 0.95.
 \]
 
-Code parameters: `tau`, `tau_fixed`, `h_min`, `ltv_max`, `pti_max`.
+Code parameters: `tau`, `tau_fixed`, `h_min`, `ltv_max`, `pti_max`,
+`housing_tax`.
 Starter values are \(\tau^{\mathrm{fix}}=0.0670\) and \(h_{\min}=2.009\),
 equal to 5,000 CAD and 150,000 CAD at mean 2019 after-tax income.
 
@@ -333,9 +354,11 @@ No continuation value. Housing is liquidated for the bequest margin:
 \[
 X = m + (1-\tau)h - \tau^{\mathrm{fix}}\mathbf{1}\{h>0\} - b
 - \mathrm{rent}_T\mathbf{1}\{h=0\}
+- \tau^{h}\Delta h\,\mathbf{1}\{h>0\}
 =
 \texttt{bequest\_wealth}(m,h,\tau,\tau^{\mathrm{fix}},b)
-- \mathrm{rent}_T\mathbf{1}\{h=0\}.
+- \mathrm{rent}_T\mathbf{1}\{h=0\}
+- \tau^{h}\Delta h\,\mathbf{1}\{h>0\}.
 \]
 
 A terminal renter who cannot pay rent dies with consumption \(10^{-12}\) and

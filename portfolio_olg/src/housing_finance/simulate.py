@@ -212,14 +212,16 @@ def _liquid_saving(
         if not alive[i] or died[i]:
             continue
         rent_i = rent_due[i] if h_end[i] <= 1e-14 else 0.0
+        tax_rate = float(getattr(model, "housing_tax_period", 0.0))
+        tax_i = tax_rate * h_end[i] if h_end[i] > 1e-14 else 0.0
         if adj[i] > 0.5:
             liquid = m[i] + sale_cash(h[i], ltv[i], par.tau, par.tau_fixed)
             need = purchase_cash_need(h_end[i], ltv_end[i], par.tau_fixed)
-            a[i] = max(liquid - need - rent_i - c[i], 0.0)
+            a[i] = max(liquid - need - rent_i - tax_i - c[i], 0.0)
         else:
             age = float(model.ages[int(t_age[i])])
             pay = _keep_payment(model, age, h[i], ltv[i]) if h[i] > 1e-14 else 0.0
-            a[i] = max(m[i] - pay - rent_i - c[i], 0.0)
+            a[i] = max(m[i] - pay - rent_i - tax_i - c[i], 0.0)
     return a
 
 
