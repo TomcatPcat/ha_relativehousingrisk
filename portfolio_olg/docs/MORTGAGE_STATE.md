@@ -471,3 +471,34 @@ house, because \(b = \mathrm{LTV}\times h\). The translation functions
 keep that scaling explicit: the grid stores the ratio, and every
 payment, sale, and equity calculation first recovers the dollar
 balance.
+
+---
+
+## 6. Starter purchase frictions
+
+Stone-Geary housing utility is set aside. The starter devices for
+avoiding very small purchases, and for keeping ownership below 100
+percent, are a fixed transaction cost and a minimum house size.
+
+Model units are 2019 CAD divided by weighted mean 2019 SFS after-tax
+income. On the local SFS panel that mean is \(74{,}667\) CAD, from
+10,370 households with positive income.
+
+| Object | CAD | Model units |
+|--------|-----|-------------|
+| Fixed transaction cost | 5,000 | 0.0670 |
+| Minimum house size | 150,000 | 2.009 |
+
+The existing proportional sale cost \(\tau = 0.06\) remains. A purchase
+or sale would pay the proportional cost plus the fixed cost. An owned
+house would have to be at least the minimum size. A household that
+cannot afford that minimum stays at \(h = 0\).
+
+On the current housing grid, the points below 2.009 are 0, 0.169,
+0.478, 0.878, 1.352, and 1.890. The first grid point at or above the
+minimum is 2.484, about \(185{,}500\) CAD. A later grid can place a
+node at the minimum itself.
+
+These are starter values. Loan-to-income moments are the planned
+targets for completing the purchase and borrowing restrictions. The
+solver does not yet apply the fixed cost or the minimum house size.
