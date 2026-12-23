@@ -510,7 +510,7 @@ The solver now carries sparse LTV with gross house value \(h\). The
 necessity discussion above is unchanged. The implemented payment rule
 replaces the remaining-term counter in §5.4.
 
-- Default \(T=12\), so the model period is 5 years.
+- Default \(T=56\), so the model period is 1 year.
 - LTV grid: \(0, 0.50, 0.65, 0.80, 0.85, 0.90, 0.95, 1.10\).
 - New loans are at most 95 percent LTV. LTV above 80 percent pays a
   starter extra interest spread of 2 percentage points on a 5 percent

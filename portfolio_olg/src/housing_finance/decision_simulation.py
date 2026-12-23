@@ -51,7 +51,7 @@ class DecisionSimulation:
     run_cohort: bool = True
     run_panel: bool = True
     simN: Optional[int] = None
-    panel_n_periods: int = 8
+    panel_n_periods: int = 40
     on_terminal: OnTerminal = "replace_young"
     distribution: Optional[InitialDistribution] = None
     initial_cohort: Optional[InitialSample] = None

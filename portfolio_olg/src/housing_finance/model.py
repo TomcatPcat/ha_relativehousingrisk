@@ -46,7 +46,8 @@ class HousingFinanceParams:
     ``(age_max - age_min) / (T - 1)`` years inside ``HousingFinanceModel``.
     """
 
-    T: int = 12
+    # Ages 25 through 80 in one-year steps.
+    T: int = 56
     age_min: float = 25.0
     age_max: float = 80.0
     # Annual placeholders (compounded to period frequency in the model)

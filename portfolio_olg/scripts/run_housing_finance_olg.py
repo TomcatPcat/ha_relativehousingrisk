@@ -19,7 +19,7 @@ from src.returns_ca import CanadaReturnParams  # noqa: E402
 
 def run_olg(
     sigma_f: float,
-    calendar_t: int = 24,
+    calendar_t: int = 112,
     agents_per_cohort: int = 80,
     seed: int = 0,
 ) -> pd.DataFrame:
@@ -35,7 +35,7 @@ def run_olg(
         corr=0.35,
     )
     par = HousingFinanceParams(
-        T=12,
+        T=56,
         Nm=20,
         Nh=14,
         Nz=3,

@@ -22,7 +22,7 @@ def main() -> None:
     # Grids cover above weighted SFS p95 of m/h (mean-2019-income units)
     ret = CanadaReturnParams(n_f=3, n_h=3, sigma_f=0.16, sigma_h=0.10, corr=0.35)
     par = HousingFinanceParams(
-        T=12,
+        T=56,
         Nm=28,
         Nh=20,
         Nz=3,

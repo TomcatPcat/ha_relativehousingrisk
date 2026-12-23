@@ -61,8 +61,8 @@ Equivalently, \(\mathrm{age}=\texttt{np.linspace(age\_min, age\_max, T)}\).
 Thus \(t\to t+1\) always advances age by the same \(\Delta\) years, and
 \(\mathrm{age}(0)=\underline{a}\), \(\mathrm{age}(T-1)=\overline{a}\).
 
-Defaults: \(\underline{a}=25\), \(\overline{a}=80\). With \(T=12\),
-\(\Delta=55/11=5\) years.
+Defaults: \(\underline{a}=25\), \(\overline{a}=80\). With \(T=56\),
+\(\Delta=55/55=1\) year.
 
 Annual placeholders (\(\beta\), housing depreciation \(\delta\), income AR(1),
 Canada return means/persistence/vols) are compounded to frequency \(\Delta\)
@@ -147,8 +147,9 @@ n(a)=\min\bigl(25,\max(60-a,0)\bigr)
 
 years. The annual annuity payment uses the current balance, that horizon, and
 the contract rate. LTV above 0.80 adds a starter spread of 2 percentage points
-to the 5 percent mortgage rate. The period payment is five annual contractual
-payments. After those payments, the remaining balance is carried forward.
+to the 5 percent mortgage rate. With a one-year model period, the period
+payment is one annual contractual payment. After that payment, the remaining
+balance is carried forward.
 Loans that remain at age 60 are repaid in full in that period. Purchases
 at 60 and after are cash only.
 

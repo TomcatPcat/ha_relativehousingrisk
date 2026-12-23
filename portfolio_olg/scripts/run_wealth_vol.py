@@ -22,7 +22,7 @@ def main() -> None:
 
     ret = CanadaReturnParams(n_f=3, n_h=3, sigma_f=0.14, sigma_h=0.10, corr=0.35)
     par = HousingFinanceParams(
-        T=12,
+        T=56,
         Nm=20,
         Nh=14,
         Nz=3,
