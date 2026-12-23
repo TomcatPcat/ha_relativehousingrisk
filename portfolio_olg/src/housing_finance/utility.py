@@ -15,14 +15,15 @@ def u(c, h, alpha, rho, h_ubar):
 
 
 @njit(fastmath=True)
-def bequest_wealth(m, h, tau):
+def bequest_wealth(m, h, tau, tau_fixed=0.0, balance=0.0):
     """
     Resources available for terminal consumption / bequest.
 
-    Default: liquidate housing at proportional cost tau.
-    Hook for later housing/financial aggregators.
+    Liquidate housing at proportional cost tau, pay the fixed sale cost
+    when a house is sold, and repay the mortgage balance.
     """
-    return m + (1.0 - tau) * h
+    fixed = tau_fixed if h > 1e-14 else 0.0
+    return m + (1.0 - tau) * h - fixed - balance
 
 
 @njit(fastmath=True)

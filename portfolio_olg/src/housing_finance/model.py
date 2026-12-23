@@ -19,6 +19,7 @@ from ..age_grid import (
 from ..returns_ca import CanadaReturnParams, JointReturnChain, discretize_canada_returns
 from . import solve as solve_mod
 from .income_age import build_age_income_factors, sfs_net_income_g
+from .mortgage import DEFAULT_LTV_GRID
 from .taxes import effective_return_grids, resolve_tax_fn, zero_return_tax
 
 
@@ -44,7 +45,7 @@ class HousingFinanceParams:
     ``(age_max - age_min) / (T - 1)`` years inside ``HousingFinanceModel``.
     """
 
-    T: int = 8
+    T: int = 12
     age_min: float = 25.0
     age_max: float = 80.0
     # Annual placeholders (compounded to period frequency in the model)
@@ -53,7 +54,21 @@ class HousingFinanceParams:
     rho: float = 2.0
     h_ubar: float = 0.05
     tau: float = 0.06
+    # Fixed transaction cost and minimum owned house, in mean-2019-income units.
+    # 5,000 CAD and 150,000 CAD at the 2019 mean after-tax income of 74,667 CAD.
+    tau_fixed: float = 0.0670
+    h_min: float = 2.009
     delta: float = 0.02
+    # Mortgage contract. Rates are annual placeholders.
+    r_mortgage: float = 0.05
+    r_high_ltv_spread: float = 0.01
+    ltv_max: float = 0.95
+    ltv_premium: float = 0.80
+    payoff_age: float = 60.0
+    max_amort_years: float = 25.0
+    # Starter payment screen on current after-tax income.
+    pti_max: float = 0.40
+    ltv_grid: Optional[Union[np.ndarray, Sequence[float]]] = None
     # Wealth grids: defaults cover above weighted SFS p95 of financial /
     # housing net worth in mean-2019-income units (~m≈20.7, h≈13.1).
     Nm: int = 28
@@ -125,7 +140,13 @@ class HousingFinanceModel:
     def _build_grids(self) -> None:
         par = self.par
         self.grid_m = par.m_max * (np.linspace(0, 1, par.Nm) ** 1.5)
+        # Keep nodes below h_min so inherited houses and later depreciation
+        # remain on the state grid. New purchases still require h >= h_min.
         self.grid_h = par.h_max * (np.linspace(0, 1, par.Nh) ** 1.5)
+        if par.ltv_grid is None:
+            self.grid_ltv = np.asarray(DEFAULT_LTV_GRID, dtype=float)
+        else:
+            self.grid_ltv = np.asarray(par.ltv_grid, dtype=float)
         self.z_grid, self.Pi_z = _rouwenhorst_income(
             self.rho_z_period, self.sigma_z_period, par.Nz
         )
@@ -149,15 +170,18 @@ class HousingFinanceModel:
     def solve(self) -> None:
         par = self.par
         T = par.T
-        shape = (T, par.Nm, par.Nh, par.Nz, self.Rf.size)
+        nl = int(self.grid_ltv.size)
+        shape = (T, par.Nm, par.Nh, nl, par.Nz, self.Rf.size)
         V = np.zeros(shape)
         c_pol = np.zeros(shape)
         h_pol = np.zeros(shape)
+        ltv_pol = np.zeros(shape)
         adj_pol = np.zeros(shape)
 
-        Vt, ct, ht, at = solve_mod.solve_terminal(
+        Vt, ct, ht, lt, at = solve_mod.solve_terminal(
             self.grid_m,
             self.grid_h,
+            self.grid_ltv,
             self.z_grid,
             self.Rf,
             self.Rh,
@@ -165,6 +189,7 @@ class HousingFinanceModel:
             par.rho,
             par.h_ubar,
             par.tau,
+            par.tau_fixed,
             par.n_c,
             par.bequest_phi,
             par.bequest_k,
@@ -172,13 +197,15 @@ class HousingFinanceModel:
         V[T - 1] = Vt
         c_pol[T - 1] = ct
         h_pol[T - 1] = ht
+        ltv_pol[T - 1] = lt
         adj_pol[T - 1] = at
 
         for t in range(T - 2, -1, -1):
-            Vt, ct, ht, at = solve_mod.solve_period(
+            Vt, ct, ht, lt, at = solve_mod.solve_period(
                 V[t + 1],
                 self.grid_m,
                 self.grid_h,
+                self.grid_ltv,
                 self.z_grid,
                 self.Pi_z,
                 self.Rf,
@@ -189,18 +216,32 @@ class HousingFinanceModel:
                 par.rho,
                 par.h_ubar,
                 par.tau,
+                par.tau_fixed,
+                par.h_min,
                 self.delta_period,
                 par.n_c,
+                float(self.y_age_factor[t]),
                 float(self.y_age_factor[t + 1]),
+                float(self.ages[t]),
+                float(self.period_years),
+                par.r_mortgage,
+                par.r_high_ltv_spread,
+                par.ltv_max,
+                par.ltv_premium,
+                par.payoff_age,
+                par.max_amort_years,
+                par.pti_max,
             )
             V[t] = Vt
             c_pol[t] = ct
             h_pol[t] = ht
+            ltv_pol[t] = lt
             adj_pol[t] = at
 
         self.sol.V = V
         self.sol.c = c_pol
         self.sol.h_end = h_pol
+        self.sol.ltv_end = ltv_pol
         self.sol.adj = adj_pol
 
     def simulate(

@@ -5,58 +5,66 @@ from __future__ import annotations
 import numpy as np
 from numba import njit, prange
 
+from .mortgage import (
+    amort_years,
+    annual_annuity_payment,
+    balance_from_ltv,
+    contract_rate,
+    ltv_from_balance,
+    period_loan_update,
+    purchase_cash_need,
+    sale_cash,
+)
 from .utility import bequest_u, bequest_wealth, u
 
 
 @njit(fastmath=True)
-def _interp2(grid_m, grid_h, V, m, h):
-    """Bilinear interpolation of V[i_m, i_h] (other states fixed)."""
-    nm = grid_m.size
-    nh = grid_h.size
-    # m index
-    if m <= grid_m[0]:
-        i_m = 0
-        w_m = 0.0
-    elif m >= grid_m[nm - 1]:
-        i_m = nm - 2
-        w_m = 1.0
-    else:
-        i_m = np.searchsorted(grid_m, m) - 1
-        i_m = max(0, min(i_m, nm - 2))
-        w_m = (m - grid_m[i_m]) / (grid_m[i_m + 1] - grid_m[i_m])
-    # h index
-    if h <= grid_h[0]:
-        i_h = 0
-        w_h = 0.0
-    elif h >= grid_h[nh - 1]:
-        i_h = nh - 2
-        w_h = 1.0
-    else:
-        i_h = np.searchsorted(grid_h, h) - 1
-        i_h = max(0, min(i_h, nh - 2))
-        w_h = (h - grid_h[i_h]) / (grid_h[i_h + 1] - grid_h[i_h])
+def _bracket(grid, x):
+    n = grid.size
+    if x <= grid[0]:
+        return 0, 0.0
+    if x >= grid[n - 1]:
+        return n - 2, 1.0
+    i = np.searchsorted(grid, x) - 1
+    i = max(0, min(i, n - 2))
+    w = (x - grid[i]) / (grid[i + 1] - grid[i])
+    return i, w
 
-    v00 = V[i_m, i_h]
-    v10 = V[i_m + 1, i_h]
-    v01 = V[i_m, i_h + 1]
-    v11 = V[i_m + 1, i_h + 1]
-    return (
-        (1 - w_m) * (1 - w_h) * v00
-        + w_m * (1 - w_h) * v10
-        + (1 - w_m) * w_h * v01
-        + w_m * w_h * v11
-    )
+
+@njit(fastmath=True)
+def _interp3(grid_m, grid_h, grid_ltv, V, m, h, ltv):
+    """Trilinear interpolation of V[i_m, i_h, i_ltv]."""
+    i_m, w_m = _bracket(grid_m, m)
+    i_h, w_h = _bracket(grid_h, h)
+    i_l, w_l = _bracket(grid_ltv, ltv)
+    v000 = V[i_m, i_h, i_l]
+    v100 = V[i_m + 1, i_h, i_l]
+    v010 = V[i_m, i_h + 1, i_l]
+    v110 = V[i_m + 1, i_h + 1, i_l]
+    v001 = V[i_m, i_h, i_l + 1]
+    v101 = V[i_m + 1, i_h, i_l + 1]
+    v011 = V[i_m, i_h + 1, i_l + 1]
+    v111 = V[i_m + 1, i_h + 1, i_l + 1]
+    v00 = (1 - w_m) * v000 + w_m * v100
+    v10 = (1 - w_m) * v010 + w_m * v110
+    v01 = (1 - w_m) * v001 + w_m * v101
+    v11 = (1 - w_m) * v011 + w_m * v111
+    v0 = (1 - w_h) * v00 + w_h * v10
+    v1 = (1 - w_h) * v01 + w_h * v11
+    return (1 - w_l) * v0 + w_l * v1
 
 
 @njit(fastmath=True)
 def expected_continuation(
     a,
     h_end,
+    ltv_end,
     i_z,
     i_r,
     V_next,
     grid_m,
     grid_h,
+    grid_ltv,
     z_grid,
     Pi_z,
     Rf,
@@ -65,10 +73,11 @@ def expected_continuation(
     delta,
     y_scale_next,
 ):
-    """E[V(m',h',z',r') | a, h_end, z, r] with y' = y_scale_next * z'."""
+    """E[V(m',h',ltv',z',r')] after the house return and LTV rebuild."""
     nz = z_grid.size
     nr = Rf.size
     ev = 0.0
+    b_end = balance_from_ltv(ltv_end, h_end)
     for i_zp in range(nz):
         pz = Pi_z[i_z, i_zp]
         if pz <= 0.0:
@@ -80,10 +89,13 @@ def expected_continuation(
                 continue
             m_p = Rf[i_rp] * a + y
             h_p = Rh[i_rp] * (1.0 - delta) * h_end
-            # clamp into grid for interpolation stability
+            ltv_p = ltv_from_balance(b_end, h_p)
             m_p = min(max(m_p, grid_m[0]), grid_m[grid_m.size - 1])
             h_p = min(max(h_p, grid_h[0]), grid_h[grid_h.size - 1])
-            ev += pz * pr * _interp2(grid_m, grid_h, V_next[:, :, i_zp, i_rp], m_p, h_p)
+            ltv_p = min(max(ltv_p, grid_ltv[0]), grid_ltv[grid_ltv.size - 1])
+            ev += pz * pr * _interp3(
+                grid_m, grid_h, grid_ltv, V_next[:, :, :, i_zp, i_rp], m_p, h_p, ltv_p
+            )
     return ev
 
 
@@ -92,6 +104,7 @@ def solve_period(
     V_next,
     grid_m,
     grid_h,
+    grid_ltv,
     z_grid,
     Pi_z,
     Rf,
@@ -102,112 +115,84 @@ def solve_period(
     rho,
     h_ubar,
     tau,
+    tau_fixed,
+    h_min,
     delta,
     n_c,
+    y_scale_now,
     y_scale_next,
+    age,
+    period_years,
+    r_mortgage,
+    r_high_ltv_spread,
+    ltv_max,
+    ltv_premium,
+    payoff_age,
+    max_amort_years,
+    pti_max,
 ):
     """
-    Solve one age given continuation V_next[m,h,z,r].
+    Solve one age given continuation V_next[m, h, ltv, z, r].
 
-    Returns V, c_pol, h_pol, adj_pol with same shape as state grids.
-    h_pol is end-of-period housing; adj_pol=1 if adjust.
-    ``y_scale_next`` is exp(g(age_{t+1})) for next-period labor income.
+    Returns V, c_pol, h_pol, ltv_pol, adj_pol.
     """
     nm = grid_m.size
     nh = grid_h.size
+    nl = grid_ltv.size
     nz = z_grid.size
     nr = Rf.size
 
-    V = np.empty((nm, nh, nz, nr))
-    c_pol = np.empty((nm, nh, nz, nr))
-    h_pol = np.empty((nm, nh, nz, nr))
-    adj_pol = np.zeros((nm, nh, nz, nr))
+    V = np.empty((nm, nh, nl, nz, nr))
+    c_pol = np.empty((nm, nh, nl, nz, nr))
+    h_pol = np.empty((nm, nh, nl, nz, nr))
+    ltv_pol = np.empty((nm, nh, nl, nz, nr))
+    adj_pol = np.zeros((nm, nh, nl, nz, nr))
+
+    horizon = amort_years(age, payoff_age, max_amort_years)
+    can_borrow = age < payoff_age - 1e-12
 
     for i_m in prange(nm):
         m = grid_m[i_m]
         for i_h in range(nh):
             h = grid_h[i_h]
-            for i_z in range(nz):
-                for i_r in range(nr):
-                    # ---- keep ----
-                    best_v = -1e300
-                    best_c = 0.0
-                    best_h_end = h
-                    best_adj = 0.0
-
-                    if m > 1e-10:
-                        for ic in range(n_c):
-                            # c on (0, m]
-                            c = (ic + 1) / n_c * m
-                            a = m - c
-                            if a < -1e-12:
-                                continue
-                            a = max(a, 0.0)
-                            cont = expected_continuation(
-                                a,
-                                h,
-                                i_z,
-                                i_r,
-                                V_next,
-                                grid_m,
-                                grid_h,
-                                z_grid,
-                                Pi_z,
-                                Rf,
-                                Rh,
-                                Pi_r,
-                                delta,
-                                y_scale_next,
-                            )
-                            val = u(c, h, alpha, rho, h_ubar) + beta * cont
-                            if val > best_v:
-                                best_v = val
-                                best_c = c
-                                best_h_end = h
-                                best_adj = 0.0
-                    else:
-                        cont = expected_continuation(
-                            0.0,
-                            h,
-                            i_z,
-                            i_r,
-                            V_next,
-                            grid_m,
-                            grid_h,
-                            z_grid,
-                            Pi_z,
-                            Rf,
-                            Rh,
-                            Pi_r,
-                            delta,
-                            y_scale_next,
-                        )
-                        best_v = u(1e-12, h, alpha, rho, h_ubar) + beta * cont
+            for i_l in range(nl):
+                ltv = grid_ltv[i_l]
+                if h <= 1e-14:
+                    ltv = 0.0
+                balance = balance_from_ltv(ltv, h)
+                rate = contract_rate(ltv, r_mortgage, r_high_ltv_spread, ltv_premium)
+                pay, b_keep, _pay_annual = period_loan_update(
+                    balance, rate, horizon, period_years
+                )
+                ltv_keep = ltv_from_balance(b_keep, h)
+                for i_z in range(nz):
+                    y_now = y_scale_now * z_grid[i_z]
+                    for i_r in range(nr):
+                        best_v = -1e300
                         best_c = 1e-12
                         best_h_end = h
+                        best_ltv_end = ltv
+                        best_adj = 0.0
 
-                    # ---- adjust ----
-                    x = m + (1.0 - tau) * h
-                    if x > 1e-10:
-                        for i_hn in range(nh):
-                            h_new = grid_h[i_hn]
-                            if h_new > x:
-                                continue
-                            rest = x - h_new
+                        # ---- keep ----
+                        cash_keep = m - pay
+                        if cash_keep > 1e-10:
                             for ic in range(n_c):
-                                c = (ic + 1) / n_c * rest
-                                a = rest - c
+                                c = (ic + 1) / n_c * cash_keep
+                                a = cash_keep - c
                                 if a < -1e-12:
                                     continue
                                 a = max(a, 0.0)
                                 cont = expected_continuation(
                                     a,
-                                    h_new,
+                                    h,
+                                    ltv_keep,
                                     i_z,
                                     i_r,
                                     V_next,
                                     grid_m,
                                     grid_h,
+                                    grid_ltv,
                                     z_grid,
                                     Pi_z,
                                     Rf,
@@ -216,25 +201,174 @@ def solve_period(
                                     delta,
                                     y_scale_next,
                                 )
-                                val = u(c, h_new, alpha, rho, h_ubar) + beta * cont
+                                val = u(c, h, alpha, rho, h_ubar) + beta * cont
                                 if val > best_v:
                                     best_v = val
                                     best_c = c
-                                    best_h_end = h_new
-                                    best_adj = 1.0
+                                    best_h_end = h
+                                    best_ltv_end = ltv_keep
+                                    best_adj = 0.0
+                        elif cash_keep >= -1e-10 and pay <= 1e-12:
+                            cont = expected_continuation(
+                                0.0,
+                                h,
+                                ltv_keep,
+                                i_z,
+                                i_r,
+                                V_next,
+                                grid_m,
+                                grid_h,
+                                grid_ltv,
+                                z_grid,
+                                Pi_z,
+                                Rf,
+                                Rh,
+                                Pi_r,
+                                delta,
+                                y_scale_next,
+                            )
+                            best_v = u(1e-12, h, alpha, rho, h_ubar) + beta * cont
+                            best_c = 1e-12
+                            best_h_end = h
+                            best_ltv_end = ltv_keep
 
-                    V[i_m, i_h, i_z, i_r] = best_v
-                    c_pol[i_m, i_h, i_z, i_r] = best_c
-                    h_pol[i_m, i_h, i_z, i_r] = best_h_end
-                    adj_pol[i_m, i_h, i_z, i_r] = best_adj
+                        # ---- adjust ----
+                        liquid = m + sale_cash(h, ltv, tau, tau_fixed)
+                        if liquid > 1e-10:
+                            for i_hn in range(nh):
+                                h_new = grid_h[i_hn]
+                                if h_new > 1e-14 and h_new + 1e-12 < h_min:
+                                    continue
+                                for i_ln in range(nl):
+                                    ltv_new = grid_ltv[i_ln]
+                                    if h_new <= 1e-14:
+                                        if i_ln != 0:
+                                            continue
+                                        ltv_new = 0.0
+                                    else:
+                                        if (not can_borrow) and ltv_new > 1e-12:
+                                            continue
+                                        if ltv_new > ltv_max + 1e-12:
+                                            continue
+                                        b_new = balance_from_ltv(ltv_new, h_new)
+                                        rate_new = contract_rate(
+                                            ltv_new,
+                                            r_mortgage,
+                                            r_high_ltv_spread,
+                                            ltv_premium,
+                                        )
+                                        pay_annual = annual_annuity_payment(
+                                            b_new, rate_new, horizon
+                                        )
+                                        if pay_annual > pti_max * y_now + 1e-12:
+                                            continue
+                                    need = purchase_cash_need(h_new, ltv_new, tau_fixed)
+                                    rest = liquid - need
+                                    if rest < -1e-12:
+                                        continue
+                                    rest = max(rest, 0.0)
+                                    if rest <= 1e-10:
+                                        c = 1e-12
+                                        a = 0.0
+                                        cont = expected_continuation(
+                                            a,
+                                            h_new,
+                                            ltv_new,
+                                            i_z,
+                                            i_r,
+                                            V_next,
+                                            grid_m,
+                                            grid_h,
+                                            grid_ltv,
+                                            z_grid,
+                                            Pi_z,
+                                            Rf,
+                                            Rh,
+                                            Pi_r,
+                                            delta,
+                                            y_scale_next,
+                                        )
+                                        val = u(c, h_new, alpha, rho, h_ubar) + beta * cont
+                                        if val > best_v:
+                                            best_v = val
+                                            best_c = c
+                                            best_h_end = h_new
+                                            best_ltv_end = ltv_new
+                                            best_adj = 1.0
+                                        continue
+                                    for ic in range(n_c):
+                                        c = (ic + 1) / n_c * rest
+                                        a = rest - c
+                                        if a < -1e-12:
+                                            continue
+                                        a = max(a, 0.0)
+                                        cont = expected_continuation(
+                                            a,
+                                            h_new,
+                                            ltv_new,
+                                            i_z,
+                                            i_r,
+                                            V_next,
+                                            grid_m,
+                                            grid_h,
+                                            grid_ltv,
+                                            z_grid,
+                                            Pi_z,
+                                            Rf,
+                                            Rh,
+                                            Pi_r,
+                                            delta,
+                                            y_scale_next,
+                                        )
+                                        val = u(c, h_new, alpha, rho, h_ubar) + beta * cont
+                                        if val > best_v:
+                                            best_v = val
+                                            best_c = c
+                                            best_h_end = h_new
+                                            best_ltv_end = ltv_new
+                                            best_adj = 1.0
 
-    return V, c_pol, h_pol, adj_pol
+                        if best_v < -1e299:
+                            # Payment and sale are both infeasible: surrender the
+                            # house, write off the loan, and consume remaining cash.
+                            best_c = max(m, 1e-12)
+                            best_h_end = 0.0
+                            best_ltv_end = 0.0
+                            best_adj = 1.0
+                            cont = expected_continuation(
+                                0.0,
+                                0.0,
+                                0.0,
+                                i_z,
+                                i_r,
+                                V_next,
+                                grid_m,
+                                grid_h,
+                                grid_ltv,
+                                z_grid,
+                                Pi_z,
+                                Rf,
+                                Rh,
+                                Pi_r,
+                                delta,
+                                y_scale_next,
+                            )
+                            best_v = u(best_c, 0.0, alpha, rho, h_ubar) + beta * cont
+
+                        V[i_m, i_h, i_l, i_z, i_r] = best_v
+                        c_pol[i_m, i_h, i_l, i_z, i_r] = best_c
+                        h_pol[i_m, i_h, i_l, i_z, i_r] = best_h_end
+                        ltv_pol[i_m, i_h, i_l, i_z, i_r] = best_ltv_end
+                        adj_pol[i_m, i_h, i_l, i_z, i_r] = best_adj
+
+    return V, c_pol, h_pol, ltv_pol, adj_pol
 
 
 @njit(fastmath=True)
 def solve_terminal(
     grid_m,
     grid_h,
+    grid_ltv,
     z_grid,
     Rf,
     Rh,
@@ -242,59 +376,59 @@ def solve_terminal(
     rho,
     h_ubar,
     tau,
+    tau_fixed,
     n_c,
     bequest_phi,
     bequest_k,
 ):
-    """
-    Last period: liquidate housing, choose c vs warm-glow bequest.
-
-    X = bequest_wealth(m, h, tau). If bequest_phi <= 0, consume all (c = X).
-    Else max_c u(c, h) + bequest_u(X - c).
-    """
+    """Last period: sell housing, repay the loan, choose c vs bequest."""
     nm = grid_m.size
     nh = grid_h.size
+    nl = grid_ltv.size
     nz = z_grid.size
     nr = Rf.size
-    V = np.empty((nm, nh, nz, nr))
-    c_pol = np.empty((nm, nh, nz, nr))
-    h_pol = np.zeros((nm, nh, nz, nr))
-    adj_pol = np.ones((nm, nh, nz, nr))
+    V = np.empty((nm, nh, nl, nz, nr))
+    c_pol = np.empty((nm, nh, nl, nz, nr))
+    h_pol = np.zeros((nm, nh, nl, nz, nr))
+    ltv_pol = np.zeros((nm, nh, nl, nz, nr))
+    adj_pol = np.ones((nm, nh, nl, nz, nr))
     for i_m in range(nm):
         for i_h in range(nh):
             h = grid_h[i_h]
-            X = bequest_wealth(grid_m[i_m], h, tau)
-            X = max(X, 1e-12)
-            if bequest_phi <= 0.0:
-                c_star = X
-                val = u(c_star, h, alpha, rho, h_ubar)
-            else:
-                best_v = -1e300
-                c_star = X
-                for ic in range(n_c):
-                    c = (ic + 1) / n_c * X
-                    W = X - c
-                    if W < -1e-12:
-                        continue
-                    W = max(W, 0.0)
-                    val_c = u(c, h, alpha, rho, h_ubar) + bequest_u(
-                        W, bequest_phi, bequest_k, rho
-                    )
-                    if val_c > best_v:
-                        best_v = val_c
-                        c_star = c
-                # also evaluate corner leave almost all / consume almost all
-                for c in (1e-12, X):
-                    W = max(X - c, 0.0)
-                    val_c = u(max(c, 1e-12), h, alpha, rho, h_ubar) + bequest_u(
-                        W, bequest_phi, bequest_k, rho
-                    )
-                    if val_c > best_v:
-                        best_v = val_c
-                        c_star = max(c, 1e-12)
-                val = best_v
-            for i_z in range(nz):
-                for i_r in range(nr):
-                    V[i_m, i_h, i_z, i_r] = val
-                    c_pol[i_m, i_h, i_z, i_r] = c_star
-    return V, c_pol, h_pol, adj_pol
+            for i_l in range(nl):
+                ltv = 0.0 if h <= 1e-14 else grid_ltv[i_l]
+                balance = balance_from_ltv(ltv, h)
+                X = bequest_wealth(grid_m[i_m], h, tau, tau_fixed, balance)
+                X = max(X, 1e-12)
+                if bequest_phi <= 0.0:
+                    c_star = X
+                    val = u(c_star, h, alpha, rho, h_ubar)
+                else:
+                    best_v = -1e300
+                    c_star = X
+                    for ic in range(n_c):
+                        c = (ic + 1) / n_c * X
+                        W = X - c
+                        if W < -1e-12:
+                            continue
+                        W = max(W, 0.0)
+                        val_c = u(c, h, alpha, rho, h_ubar) + bequest_u(
+                            W, bequest_phi, bequest_k, rho
+                        )
+                        if val_c > best_v:
+                            best_v = val_c
+                            c_star = c
+                    for c in (1e-12, X):
+                        W = max(X - c, 0.0)
+                        val_c = u(max(c, 1e-12), h, alpha, rho, h_ubar) + bequest_u(
+                            W, bequest_phi, bequest_k, rho
+                        )
+                        if val_c > best_v:
+                            best_v = val_c
+                            c_star = max(c, 1e-12)
+                    val = best_v
+                for i_z in range(nz):
+                    for i_r in range(nr):
+                        V[i_m, i_h, i_l, i_z, i_r] = val
+                        c_pol[i_m, i_h, i_l, i_z, i_r] = c_star
+    return V, c_pol, h_pol, ltv_pol, adj_pol

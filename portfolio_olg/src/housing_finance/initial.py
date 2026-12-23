@@ -56,7 +56,8 @@ class InitialSample:
     wealth plus that period's labor income. Optional ``t_age`` is the
     life-cycle period index (needed for mixed-age panels; ignored / forced to 0
     for young cohorts). Optional ``weight`` is a per-agent sample weight
-    (default ones).
+    (default ones). Optional ``ltv`` defaults to zeros, so initial housing is
+    treated as unencumbered unless a loan ratio is supplied.
     """
 
     m: np.ndarray
@@ -65,6 +66,7 @@ class InitialSample:
     i_r: np.ndarray
     t_age: Optional[np.ndarray] = None
     weight: Optional[np.ndarray] = None
+    ltv: Optional[np.ndarray] = None
 
     def __post_init__(self) -> None:
         self.m = np.asarray(self.m, dtype=float).ravel()
@@ -87,6 +89,12 @@ class InitialSample:
                 raise ValueError(f"weight length {self.weight.size} != m length {n}")
             if np.any(~np.isfinite(self.weight)) or np.any(self.weight < 0):
                 raise ValueError("weight must be finite and nonnegative")
+        if self.ltv is None:
+            self.ltv = np.zeros(n, dtype=float)
+        else:
+            self.ltv = np.asarray(self.ltv, dtype=float).ravel()
+            if self.ltv.size != n:
+                raise ValueError(f"ltv length {self.ltv.size} != m length {n}")
 
     @property
     def N(self) -> int:
@@ -115,6 +123,7 @@ class InitialSample:
             i_r=self.i_r.copy(),
             t_age=None if self.t_age is None else self.t_age.copy(),
             weight=None if self.weight is None else self.weight.copy(),
+            ltv=None if self.ltv is None else self.ltv.copy(),
         )
 
     def with_t_age(self, t_age: Union[int, np.ndarray]) -> "InitialSample":

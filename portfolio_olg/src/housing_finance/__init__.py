@@ -9,6 +9,7 @@ from .initial import (
     load_young_wealth_hurdle,
 )
 from .model import HousingFinanceModel, HousingFinanceParams
+from .mortgage import DEFAULT_LTV_GRID
 from .simulate import simulate_cohort, simulate_panel
 from .taxes import after_tax_gross_return, effective_return_grids, zero_return_tax
 from .utility import bequest_u, bequest_wealth, u
@@ -16,6 +17,7 @@ from .utility import bequest_u, bequest_wealth, u
 __all__ = [
     "HousingFinanceModel",
     "HousingFinanceParams",
+    "DEFAULT_LTV_GRID",
     "u",
     "bequest_u",
     "bequest_wealth",

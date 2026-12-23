@@ -500,5 +500,40 @@ minimum is 2.484, about \(185{,}500\) CAD. A later grid can place a
 node at the minimum itself.
 
 These are starter values. Loan-to-income moments are the planned
-targets for completing the purchase and borrowing restrictions. The
-solver does not yet apply the fixed cost or the minimum house size.
+targets for completing the purchase and borrowing restrictions.
+
+---
+
+## 7. Implemented starter rules
+
+The solver now carries sparse LTV with gross house value \(h\). The
+necessity discussion above is unchanged. The implemented payment rule
+replaces the remaining-term counter in §5.4.
+
+- Default \(T=12\), so the model period is 5 years.
+- LTV grid: \(0, 0.50, 0.65, 0.80, 0.85, 0.90, 0.95, 1.10\).
+- New loans are at most 95 percent LTV. LTV above 80 percent pays a
+  starter extra interest spread of 1 percentage point on a 5 percent
+  mortgage rate. The spread stops once rebuilt LTV is 80 percent or
+  below. This is a modeling rule; CMHC insurance is a one-time premium.
+- Payment horizon is \(\min(25, 60-\mathrm{age})\) for ages under 60.
+  The payment is recomputed from the current balance, rate, and that
+  horizon. There is no amortization state and no prepayment.
+- Any balance still outstanding at age 60 is repaid in full in that
+  period. Purchases at 60 and after are cash only.
+- If the payment and a sale are both infeasible, the starter fallback
+  surrenders the house and writes off the loan.
+- The annual payment on a new loan is at most 40 percent of current
+  after-tax income.
+- Sale proceeds repay the loan and pay \(\tau=0.06\) plus the fixed
+  cost. A new owned house must be at least \(h_{\min}\). Houses already
+  owned, including initial draws and later depreciation, may sit below
+  that minimum and can be kept.
+- After payment and the house update, LTV is rebuilt as
+  \(b^{\mathrm{end}}/h'\).
+- Initial simulated LTV defaults to 0. Starter initial housing draws
+  remain the SFS housing-equity fit, treated as unencumbered gross
+  house value until loan data are mapped in.
+
+Code: `src/housing_finance/mortgage.py`, `solve.py`, `model.py`, and
+`simulate.py`.
