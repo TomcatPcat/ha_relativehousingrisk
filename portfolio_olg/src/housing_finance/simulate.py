@@ -217,7 +217,11 @@ def _liquid_saving(
         if adj[i] > 0.5:
             liquid = m[i] + sale_cash(h[i], ltv[i], par.tau, par.tau_fixed)
             need = purchase_cash_need(h_end[i], ltv_end[i], par.tau_fixed)
-            a[i] = max(liquid - need - rent_i - tax_i - c[i], 0.0)
+            pay_new = 0.0
+            if h_end[i] > 1e-14 and ltv_end[i] > 1e-14:
+                age = float(model.ages[int(t_age[i])])
+                pay_new = _keep_payment(model, age, h_end[i], ltv_end[i])
+            a[i] = max(liquid - need - pay_new - rent_i - tax_i - c[i], 0.0)
         else:
             age = float(model.ages[int(t_age[i])])
             pay = _keep_payment(model, age, h[i], ltv[i]) if h[i] > 1e-14 else 0.0
@@ -237,7 +241,19 @@ def _next_ltv(
 ) -> float:
     """Rebuild next-period LTV from the post-payment balance and new house value."""
     if adj > 0.5:
-        b_end = balance_from_ltv(ltv_end, h_end)
+        # The purchase-year payment is made in the origination period.
+        if h_end > 1e-14 and ltv_end > 1e-14:
+            par = model.par
+            balance = balance_from_ltv(ltv_end, h_end)
+            rate = contract_rate(
+                ltv_end, par.r_mortgage, par.r_high_ltv_spread, par.ltv_premium
+            )
+            horizon = amort_years(age, par.payoff_age, par.max_amort_years)
+            _pay, b_end, _annual = period_loan_update(
+                balance, rate, horizon, model.period_years
+            )
+        else:
+            b_end = 0.0
     else:
         par = model.par
         balance = balance_from_ltv(ltv, h)

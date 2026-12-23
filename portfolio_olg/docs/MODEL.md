@@ -181,6 +181,19 @@ Model income and rent are converted with the 2019 mean after-tax income
 74,667 CAD. Period rent is annual rent times \(\Delta\). There is no rental
 size choice and no extra state. Owners do not pay rent.
 
+Rent is treated as the interest cost of the rented house. The renter
+receives housing services equal to the implied house
+
+\[
+h^{\mathrm{rent}}_t
+=
+\frac{\mathrm{rent}^{\mathrm{annual}}_t}{r^{\mathrm{mortgage}}},
+\]
+
+where \(r^{\mathrm{mortgage}}=0.05\) is the prevailing mortgage rate.
+Utility uses \(h^{\mathrm{rent}}_t\) when the household occupies \(h=0\).
+The housing state itself stays at zero.
+
 If rent exceeds cash-on-hand, and no owned-housing choice is feasible, the
 household dies: consumption is \(10^{-12}\), assets are liquidated, and there
 is no continuation value.
@@ -218,7 +231,8 @@ a_t=m_t-\mathrm{pay}_t-\mathrm{tax}_t-c_t\ge 0,\qquad
 h^{\mathrm{end}}_t=h_t.
 \]
 
-The first payment on a newly originated loan is due in the following period.
+The first payment on a newly originated loan is due in the purchase period.
+The balance carried forward is the balance after that payment.
 
 ### Adjust
 
@@ -236,6 +250,7 @@ purchase also pays \(\tau^{\mathrm{fix}}\):
 \[
 c_t+a_t+h^{\mathrm{new}}_t(1-\mathrm{LTV}^{\mathrm{new}}_t)
 +\tau^{\mathrm{fix}}\mathbf{1}\{h^{\mathrm{new}}_t>0\}
++\mathrm{pay}^{\mathrm{new}}_t
 +\mathrm{tax}_t
 +\mathrm{rent}_t\mathbf{1}\{h^{\mathrm{new}}_t=0\}=x_t,
 \]
@@ -244,6 +259,11 @@ c_t+a_t+h^{\mathrm{new}}_t(1-\mathrm{LTV}^{\mathrm{new}}_t)
 a_t\ge 0,\quad c_t>0,\quad
 \mathrm{LTV}^{\mathrm{new}}_t\le 0.95.
 \]
+
+A renter who buys must fund the down payment and the fixed purchase cost
+from beginning-of-period liquid wealth, \(m_t-y_t\), and not from current
+labor income. The mortgage payment, housing tax, and consumption may still
+use cash-on-hand.
 
 Code parameters: `tau`, `tau_fixed`, `h_min`, `ltv_max`, `pti_max`,
 `housing_tax`.

@@ -225,6 +225,8 @@ class HousingFinanceModel:
             par.bequest_k,
             self.rent_period[T - 1],
             float(self.housing_tax_period),
+            par.r_mortgage,
+            float(self.period_years) if self.period_years > 0.0 else 1.0,
         )
         V[T - 1] = Vt
         c_pol[T - 1] = ct
@@ -266,6 +268,7 @@ class HousingFinanceModel:
                 par.pti_max,
                 self.rent_period[t],
                 float(self.housing_tax_period),
+                float(self.y_period_factor[t]),
             )
             V[t] = Vt
             c_pol[t] = ct

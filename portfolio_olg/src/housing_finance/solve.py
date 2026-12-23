@@ -19,6 +19,15 @@ from .utility import bequest_u, bequest_wealth, u
 
 
 @njit(fastmath=True)
+def rental_housing_services(rent, r_mortgage, period_years):
+    """Implied rental house: annual rent divided by the mortgage rate."""
+    if rent <= 1e-14 or r_mortgage <= 1e-12:
+        return 0.0
+    annual_rent = rent / period_years if period_years > 1e-12 else rent
+    return annual_rent / r_mortgage
+
+
+@njit(fastmath=True)
 def _bracket(grid, x):
     n = grid.size
     if x <= grid[0]:
@@ -132,6 +141,7 @@ def solve_period(
     pti_max,
     rent_by_z,
     housing_tax_rate,
+    y_period_now,
 ):
     """
     Solve one age given continuation V_next[m, h, ltv, z, r].
@@ -139,6 +149,9 @@ def solve_period(
     ``rent_by_z`` is period rent at this age for each income state. It is
     paid only when the household ends the period with ``h = 0``.
     ``housing_tax_rate`` is the period tax on the occupied house value.
+    ``y_period_now`` is the age factor on period labor income. A renter may
+    use only beginning-of-period wealth, cash-on-hand minus that income, to
+    fund a purchase.
 
     Returns V, c_pol, h_pol, ltv_pol, adj_pol, die_pol.
     """
@@ -182,6 +195,13 @@ def solve_period(
                         best_adj = 0.0
                         best_die = 0.0
                         rent = rent_by_z[i_z]
+                        h_rent = rental_housing_services(
+                            rent, r_mortgage, period_years
+                        )
+                        y_period = y_period_now * z_grid[i_z]
+                        wealth_begin = m - y_period
+                        if wealth_begin < 0.0:
+                            wealth_begin = 0.0
 
                         # ---- keep ----
                         # Owners pay the mortgage and the housing tax.
@@ -215,7 +235,8 @@ def solve_period(
                                     delta,
                                     y_scale_next,
                                 )
-                                val = u(c, h, alpha, rho, h_ubar) + beta * cont
+                                h_keep = h if h > 1e-14 else h_rent
+                                val = u(c, h_keep, alpha, rho, h_ubar) + beta * cont
                                 if val > best_v:
                                     best_v = val
                                     best_c = c
@@ -242,7 +263,8 @@ def solve_period(
                                 delta,
                                 y_scale_next,
                             )
-                            best_v = u(1e-12, h, alpha, rho, h_ubar) + beta * cont
+                            h_keep = h if h > 1e-14 else h_rent
+                            best_v = u(1e-12, h_keep, alpha, rho, h_ubar) + beta * cont
                             best_c = 1e-12
                             best_h_end = h
                             best_ltv_end = ltv_keep
@@ -261,6 +283,8 @@ def solve_period(
                                         if i_ln != 0:
                                             continue
                                         ltv_new = 0.0
+                                        pay_new = 0.0
+                                        ltv_after = 0.0
                                     else:
                                         if (not can_borrow) and ltv_new > 1e-12:
                                             continue
@@ -278,12 +302,26 @@ def solve_period(
                                         )
                                         if pay_annual > pti_max * y_now + 1e-12:
                                             continue
+                                        pay_new, b_after, _pay_a = period_loan_update(
+                                            b_new, rate_new, horizon, period_years
+                                        )
+                                        ltv_after = ltv_from_balance(b_after, h_new)
                                     need = purchase_cash_need(h_new, ltv_new, tau_fixed)
                                     if h_new <= 1e-14:
                                         need = need + rent
                                     else:
-                                        need = need + housing_tax_rate * h_new
+                                        need = need + pay_new + housing_tax_rate * h_new
+                                        # A renter funds the down payment and
+                                        # fixed purchase cost from beginning
+                                        # wealth, not from current labor income.
+                                        if h <= 1e-14:
+                                            purchase_cost = purchase_cash_need(
+                                                h_new, ltv_new, tau_fixed
+                                            )
+                                            if purchase_cost > wealth_begin + 1e-12:
+                                                continue
                                     rest = liquid - need
+                                    h_flow = h_new if h_new > 1e-14 else h_rent
                                     if rest < -1e-12:
                                         continue
                                     rest = max(rest, 0.0)
@@ -293,7 +331,7 @@ def solve_period(
                                         cont = expected_continuation(
                                             a,
                                             h_new,
-                                            ltv_new,
+                                            ltv_after,
                                             i_z,
                                             i_r,
                                             V_next,
@@ -308,7 +346,7 @@ def solve_period(
                                             delta,
                                             y_scale_next,
                                         )
-                                        val = u(c, h_new, alpha, rho, h_ubar) + beta * cont
+                                        val = u(c, h_flow, alpha, rho, h_ubar) + beta * cont
                                         if val > best_v:
                                             best_v = val
                                             best_c = c
@@ -326,7 +364,7 @@ def solve_period(
                                         cont = expected_continuation(
                                             a,
                                             h_new,
-                                            ltv_new,
+                                            ltv_after,
                                             i_z,
                                             i_r,
                                             V_next,
@@ -341,7 +379,7 @@ def solve_period(
                                             delta,
                                             y_scale_next,
                                         )
-                                        val = u(c, h_new, alpha, rho, h_ubar) + beta * cont
+                                        val = u(c, h_flow, alpha, rho, h_ubar) + beta * cont
                                         if val > best_v:
                                             best_v = val
                                             best_c = c
@@ -379,7 +417,7 @@ def solve_period(
                                     delta,
                                     y_scale_next,
                                 )
-                                best_v = u(best_c, 0.0, alpha, rho, h_ubar) + beta * cont
+                                best_v = u(best_c, h_rent, alpha, rho, h_ubar) + beta * cont
                             else:
                                 # Rent exceeds cash-on-hand: die, consume nearly
                                 # nothing, and liquidate assets.
@@ -418,6 +456,8 @@ def solve_terminal(
     bequest_k,
     rent_by_z,
     housing_tax_rate,
+    r_mortgage,
+    period_years,
 ):
     """Last period: sell housing, repay the loan, choose c vs bequest."""
     nm = grid_m.size
@@ -439,6 +479,11 @@ def solve_terminal(
                 balance = balance_from_ltv(ltv, h)
                 for i_z in range(nz):
                     rent = rent_by_z[i_z] if h <= 1e-14 else 0.0
+                    h_flow = (
+                        h
+                        if h > 1e-14
+                        else rental_housing_services(rent_by_z[i_z], r_mortgage, period_years)
+                    )
                     tax = housing_tax_rate * h if h > 1e-14 else 0.0
                     X = (
                         bequest_wealth(grid_m[i_m], h, tau, tau_fixed, balance)
@@ -455,7 +500,7 @@ def solve_terminal(
                         X = max(X, 1e-12)
                         if bequest_phi <= 0.0:
                             c_star = X
-                            val = u(c_star, h, alpha, rho, h_ubar)
+                            val = u(c_star, h_flow, alpha, rho, h_ubar)
                         else:
                             best_v = -1e300
                             c_star = X
@@ -465,7 +510,7 @@ def solve_terminal(
                                 if W < -1e-12:
                                     continue
                                 W = max(W, 0.0)
-                                val_c = u(c, h, alpha, rho, h_ubar) + bequest_u(
+                                val_c = u(c, h_flow, alpha, rho, h_ubar) + bequest_u(
                                     W, bequest_phi, bequest_k, rho
                                 )
                                 if val_c > best_v:
@@ -473,7 +518,7 @@ def solve_terminal(
                                     c_star = c
                             for c in (1e-12, X):
                                 W = max(X - c, 0.0)
-                                val_c = u(max(c, 1e-12), h, alpha, rho, h_ubar) + bequest_u(
+                                val_c = u(max(c, 1e-12), h_flow, alpha, rho, h_ubar) + bequest_u(
                                     W, bequest_phi, bequest_k, rho
                                 )
                                 if val_c > best_v:

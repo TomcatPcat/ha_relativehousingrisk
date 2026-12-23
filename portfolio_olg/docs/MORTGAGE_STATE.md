@@ -348,7 +348,7 @@ house value can raise LTV above the purchase limit.
 4. Adjust: repay \(b\) from sale proceeds, then choose new gross house
    value and new LTV. The new balance is the new LTV times the new house
    value. The first contractual payment on a new loan is due in the
-   following period.
+   purchase period.
 5. Update the house with the housing return and depreciation.
 6. Rebuild LTV from the post-payment balance and the updated house
    value, before the next period recovers a balance.
@@ -455,9 +455,9 @@ h_{t+1} = R^h_{t+1}(1-\delta)h^{\mathrm{new}},
 \mathrm{LTV}_{t+1} = b^{\mathrm{new}} / h_{t+1}.
 \]
 
-The purchase-period balance is unchanged until the first contractual
-payment in the following period. House-value changes between purchase
-and that next date still move LTV.
+The purchase-period balance falls by the first contractual payment in
+the purchase period. House-value changes between that payment and the
+next decision date still move LTV.
 
 ### 5.5 Interpolation
 
