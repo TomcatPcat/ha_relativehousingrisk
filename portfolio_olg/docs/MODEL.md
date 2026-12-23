@@ -141,7 +141,7 @@ n(a)=\min\bigl(25,\max(60-a,0)\bigr)
 \]
 
 years. The annual annuity payment uses the current balance, that horizon, and
-the contract rate. LTV above 0.80 adds a starter spread of 1 percentage point
+the contract rate. LTV above 0.80 adds a starter spread of 2 percentage points
 to the 5 percent mortgage rate. The period payment is five annual contractual
 payments. After those payments, the remaining balance is carried forward.
 Loans that remain at age 60 are repaid in full in that period. Purchases

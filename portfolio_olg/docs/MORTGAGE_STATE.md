@@ -513,7 +513,7 @@ replaces the remaining-term counter in §5.4.
 - Default \(T=12\), so the model period is 5 years.
 - LTV grid: \(0, 0.50, 0.65, 0.80, 0.85, 0.90, 0.95, 1.10\).
 - New loans are at most 95 percent LTV. LTV above 80 percent pays a
-  starter extra interest spread of 1 percentage point on a 5 percent
+  starter extra interest spread of 2 percentage points on a 5 percent
   mortgage rate. The spread stops once rebuilt LTV is 80 percent or
   below. This is a modeling rule; CMHC insurance is a one-time premium.
 - Payment horizon is \(\min(25, 60-\mathrm{age})\) for ages under 60.

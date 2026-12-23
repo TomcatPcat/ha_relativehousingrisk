@@ -61,7 +61,7 @@ class HousingFinanceParams:
     delta: float = 0.02
     # Mortgage contract. Rates are annual placeholders.
     r_mortgage: float = 0.05
-    r_high_ltv_spread: float = 0.01
+    r_high_ltv_spread: float = 0.02
     ltv_max: float = 0.95
     ltv_premium: float = 0.80
     payoff_age: float = 60.0
