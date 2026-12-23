@@ -166,6 +166,14 @@ class HousingFinanceModel:
             profile = sfs_net_income_g(self.ages)
         self.y_age_factor = build_age_income_factors(self.ages, profile=profile)
         self.g_age = np.log(np.maximum(self.y_age_factor, 1e-300))
+        # Annual income scale stays in y_age_factor. The budget receives that
+        # annual flow times the model period length.
+        self.income_period_scale = (
+            float(self.period_years)
+            if (self.scale_annual_to_period and par.T >= 2)
+            else 1.0
+        )
+        self.y_period_factor = self.y_age_factor * self.income_period_scale
 
     def solve(self) -> None:
         par = self.par
@@ -221,7 +229,7 @@ class HousingFinanceModel:
                 self.delta_period,
                 par.n_c,
                 float(self.y_age_factor[t]),
-                float(self.y_age_factor[t + 1]),
+                float(self.y_period_factor[t + 1]),
                 float(self.ages[t]),
                 float(self.period_years),
                 par.r_mortgage,

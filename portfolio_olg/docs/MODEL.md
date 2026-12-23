@@ -108,7 +108,10 @@ Default \(g(\cdot)\) is the SFS 11283 Deaton–Paxson profile for real mean
 `model.ages` and pinned at age 25 (`sfs_net_income_g`). Override with
 `HousingFinanceParams.age_income_profile` (length-\(T\) array of log effects
 \(g_t\); an array of zeros restores a flat profile). Multiplicative factors
-are stored as `model.y_age_factor`.
+are stored as `model.y_age_factor`. That factor is the annual income scale.
+The budget receives period labor income \(y_t \times \Delta\), stored as
+`model.y_period_factor`. The payment-to-income screen continues to use annual
+income.
 
 ---
 
@@ -127,10 +130,10 @@ are stored as `model.y_age_factor`.
 
 Initial wealth draws are liquid financial assets. In the first simulated
 period, cash-on-hand is endowed as those assets plus that period's labor
-income, \(m_0=\text{assets}_0+y_0\). Later periods already receive labor
-income through the law of motion below. The same first-period endowment
-is applied when a panel replaces a terminal-age agent with a new young
-household.
+income, \(m_0=\text{assets}_0+y_0\Delta\). Later periods already receive
+period labor income through the law of motion below. The same first-period
+endowment is applied when a panel replaces a terminal-age agent with a new
+young household.
 
 ### Mortgage payment
 
@@ -204,7 +207,7 @@ rescaled by the housing gross return:
 \begin{aligned}
 m_{t+1}
 &=
-R^f_{t+1}\,a_t+y_{t+1},
+R^f_{t+1}\,a_t+y_{t+1}\Delta,
 \\
 h_{t+1}
 &=

@@ -85,12 +85,22 @@ def _labor_income(
     t_age: np.ndarray,
     i_z: np.ndarray,
 ) -> np.ndarray:
-    """y = exp(g(age)) * z at each agent's life-cycle index."""
+    """Annual y = exp(g(age)) * z at each agent's life-cycle index."""
     factors = getattr(model, "y_age_factor", None)
     if factors is None:
         return model.z_grid[i_z]
     t_idx = np.clip(np.asarray(t_age, dtype=int), 0, factors.size - 1)
     return factors[t_idx] * model.z_grid[i_z]
+
+
+def _period_labor_income(
+    model: "HousingFinanceModel",
+    t_age: np.ndarray,
+    i_z: np.ndarray,
+) -> np.ndarray:
+    """Labor income received over one model period."""
+    scale = float(getattr(model, "income_period_scale", 1.0))
+    return _labor_income(model, t_age, i_z) * scale
 
 
 def _labor_income_next(
@@ -107,8 +117,8 @@ def _cash_on_hand(
     t_age: np.ndarray,
     i_z: np.ndarray,
 ) -> np.ndarray:
-    """First-period cash-on-hand: initial liquid wealth plus labor income."""
-    return np.asarray(m_assets, dtype=float) + _labor_income(model, t_age, i_z)
+    """First-period cash-on-hand: initial liquid wealth plus period labor income."""
+    return np.asarray(m_assets, dtype=float) + _period_labor_income(model, t_age, i_z)
 
 
 def _policies_at_ages(
@@ -310,7 +320,7 @@ def simulate_cohort(
             Rf = mean_f + mult * (Rf - mean_f)
             Rf = np.maximum(Rf, 0.01)
 
-        m = Rf * a + _labor_income(model, np.full(N, t + 1, dtype=int), i_zp)
+        m = Rf * a + _period_labor_income(model, np.full(N, t + 1, dtype=int), i_zp)
         h_next = Rh * (1.0 - delta) * h_end
         ltv_next = np.zeros(N)
         age = float(model.ages[t])
@@ -458,7 +468,7 @@ def simulate_panel(
             Rf = np.maximum(Rf, 0.01)
 
         t_next = t_age + 1
-        m_next = Rf * a + _labor_income(model, t_next, i_zp)
+        m_next = Rf * a + _period_labor_income(model, t_next, i_zp)
         h_next = Rh * (1.0 - delta) * h_end
         ltv_next = np.zeros(N)
         for i in range(N):
