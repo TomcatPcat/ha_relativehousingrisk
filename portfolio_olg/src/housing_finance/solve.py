@@ -130,11 +130,15 @@ def solve_period(
     payoff_age,
     max_amort_years,
     pti_max,
+    rent_by_z,
 ):
     """
     Solve one age given continuation V_next[m, h, ltv, z, r].
 
-    Returns V, c_pol, h_pol, ltv_pol, adj_pol.
+    ``rent_by_z`` is period rent at this age for each income state. It is
+    paid only when the household ends the period with ``h = 0``.
+
+    Returns V, c_pol, h_pol, ltv_pol, adj_pol, die_pol.
     """
     nm = grid_m.size
     nh = grid_h.size
@@ -147,6 +151,7 @@ def solve_period(
     h_pol = np.empty((nm, nh, nl, nz, nr))
     ltv_pol = np.empty((nm, nh, nl, nz, nr))
     adj_pol = np.zeros((nm, nh, nl, nz, nr))
+    die_pol = np.zeros((nm, nh, nl, nz, nr))
 
     horizon = amort_years(age, payoff_age, max_amort_years)
     can_borrow = age < payoff_age - 1e-12
@@ -173,9 +178,13 @@ def solve_period(
                         best_h_end = h
                         best_ltv_end = ltv
                         best_adj = 0.0
+                        best_die = 0.0
+                        rent = rent_by_z[i_z]
 
                         # ---- keep ----
-                        cash_keep = m - pay
+                        # Owners pay the mortgage. Renters (h = 0) pay rent.
+                        housing_cost = pay if h > 1e-14 else rent
+                        cash_keep = m - housing_cost
                         if cash_keep > 1e-10:
                             for ic in range(n_c):
                                 c = (ic + 1) / n_c * cash_keep
@@ -208,7 +217,8 @@ def solve_period(
                                     best_h_end = h
                                     best_ltv_end = ltv_keep
                                     best_adj = 0.0
-                        elif cash_keep >= -1e-10 and pay <= 1e-12:
+                                    best_die = 0.0
+                        elif cash_keep >= -1e-10:
                             cont = expected_continuation(
                                 0.0,
                                 h,
@@ -231,6 +241,7 @@ def solve_period(
                             best_c = 1e-12
                             best_h_end = h
                             best_ltv_end = ltv_keep
+                            best_die = 0.0
 
                         # ---- adjust ----
                         liquid = m + sale_cash(h, ltv, tau, tau_fixed)
@@ -263,6 +274,8 @@ def solve_period(
                                         if pay_annual > pti_max * y_now + 1e-12:
                                             continue
                                     need = purchase_cash_need(h_new, ltv_new, tau_fixed)
+                                    if h_new <= 1e-14:
+                                        need = need + rent
                                     rest = liquid - need
                                     if rest < -1e-12:
                                         continue
@@ -295,6 +308,7 @@ def solve_period(
                                             best_h_end = h_new
                                             best_ltv_end = ltv_new
                                             best_adj = 1.0
+                                            best_die = 0.0
                                         continue
                                     for ic in range(n_c):
                                         c = (ic + 1) / n_c * rest
@@ -327,41 +341,56 @@ def solve_period(
                                             best_h_end = h_new
                                             best_ltv_end = ltv_new
                                             best_adj = 1.0
+                                            best_die = 0.0
 
                         if best_v < -1e299:
                             # Payment and sale are both infeasible: surrender the
-                            # house, write off the loan, and consume remaining cash.
-                            best_c = max(m, 1e-12)
-                            best_h_end = 0.0
-                            best_ltv_end = 0.0
-                            best_adj = 1.0
-                            cont = expected_continuation(
-                                0.0,
-                                0.0,
-                                0.0,
-                                i_z,
-                                i_r,
-                                V_next,
-                                grid_m,
-                                grid_h,
-                                grid_ltv,
-                                z_grid,
-                                Pi_z,
-                                Rf,
-                                Rh,
-                                Pi_r,
-                                delta,
-                                y_scale_next,
-                            )
-                            best_v = u(best_c, 0.0, alpha, rho, h_ubar) + beta * cont
+                            # house and write off the loan. The household then
+                            # occupies rental housing and must pay rent.
+                            cash_rent = m - rent
+                            if cash_rent > 1e-10 or (cash_rent >= -1e-10 and rent <= 1e-12):
+                                best_c = max(cash_rent, 1e-12)
+                                best_h_end = 0.0
+                                best_ltv_end = 0.0
+                                best_adj = 1.0
+                                best_die = 0.0
+                                cont = expected_continuation(
+                                    0.0,
+                                    0.0,
+                                    0.0,
+                                    i_z,
+                                    i_r,
+                                    V_next,
+                                    grid_m,
+                                    grid_h,
+                                    grid_ltv,
+                                    z_grid,
+                                    Pi_z,
+                                    Rf,
+                                    Rh,
+                                    Pi_r,
+                                    delta,
+                                    y_scale_next,
+                                )
+                                best_v = u(best_c, 0.0, alpha, rho, h_ubar) + beta * cont
+                            else:
+                                # Rent exceeds cash-on-hand: die, consume nearly
+                                # nothing, and liquidate assets.
+                                best_c = 1e-12
+                                best_h_end = 0.0
+                                best_ltv_end = 0.0
+                                best_adj = 1.0
+                                best_die = 1.0
+                                best_v = u(best_c, 0.0, alpha, rho, h_ubar)
 
                         V[i_m, i_h, i_l, i_z, i_r] = best_v
                         c_pol[i_m, i_h, i_l, i_z, i_r] = best_c
                         h_pol[i_m, i_h, i_l, i_z, i_r] = best_h_end
                         ltv_pol[i_m, i_h, i_l, i_z, i_r] = best_ltv_end
                         adj_pol[i_m, i_h, i_l, i_z, i_r] = best_adj
+                        die_pol[i_m, i_h, i_l, i_z, i_r] = best_die
 
-    return V, c_pol, h_pol, ltv_pol, adj_pol
+    return V, c_pol, h_pol, ltv_pol, adj_pol, die_pol
 
 
 @njit(fastmath=True)
@@ -380,6 +409,7 @@ def solve_terminal(
     n_c,
     bequest_phi,
     bequest_k,
+    rent_by_z,
 ):
     """Last period: sell housing, repay the loan, choose c vs bequest."""
     nm = grid_m.size
@@ -392,43 +422,53 @@ def solve_terminal(
     h_pol = np.zeros((nm, nh, nl, nz, nr))
     ltv_pol = np.zeros((nm, nh, nl, nz, nr))
     adj_pol = np.ones((nm, nh, nl, nz, nr))
+    die_pol = np.zeros((nm, nh, nl, nz, nr))
     for i_m in range(nm):
         for i_h in range(nh):
             h = grid_h[i_h]
             for i_l in range(nl):
                 ltv = 0.0 if h <= 1e-14 else grid_ltv[i_l]
                 balance = balance_from_ltv(ltv, h)
-                X = bequest_wealth(grid_m[i_m], h, tau, tau_fixed, balance)
-                X = max(X, 1e-12)
-                if bequest_phi <= 0.0:
-                    c_star = X
-                    val = u(c_star, h, alpha, rho, h_ubar)
-                else:
-                    best_v = -1e300
-                    c_star = X
-                    for ic in range(n_c):
-                        c = (ic + 1) / n_c * X
-                        W = X - c
-                        if W < -1e-12:
-                            continue
-                        W = max(W, 0.0)
-                        val_c = u(c, h, alpha, rho, h_ubar) + bequest_u(
-                            W, bequest_phi, bequest_k, rho
-                        )
-                        if val_c > best_v:
-                            best_v = val_c
-                            c_star = c
-                    for c in (1e-12, X):
-                        W = max(X - c, 0.0)
-                        val_c = u(max(c, 1e-12), h, alpha, rho, h_ubar) + bequest_u(
-                            W, bequest_phi, bequest_k, rho
-                        )
-                        if val_c > best_v:
-                            best_v = val_c
-                            c_star = max(c, 1e-12)
-                    val = best_v
                 for i_z in range(nz):
+                    rent = rent_by_z[i_z] if h <= 1e-14 else 0.0
+                    X = bequest_wealth(grid_m[i_m], h, tau, tau_fixed, balance) - rent
+                    died = 0.0
+                    if h <= 1e-14 and X < -1e-10:
+                        # Rent exceeds cash-on-hand.
+                        c_star = 1e-12
+                        val = u(c_star, 0.0, alpha, rho, h_ubar)
+                        died = 1.0
+                    else:
+                        X = max(X, 1e-12)
+                        if bequest_phi <= 0.0:
+                            c_star = X
+                            val = u(c_star, h, alpha, rho, h_ubar)
+                        else:
+                            best_v = -1e300
+                            c_star = X
+                            for ic in range(n_c):
+                                c = (ic + 1) / n_c * X
+                                W = X - c
+                                if W < -1e-12:
+                                    continue
+                                W = max(W, 0.0)
+                                val_c = u(c, h, alpha, rho, h_ubar) + bequest_u(
+                                    W, bequest_phi, bequest_k, rho
+                                )
+                                if val_c > best_v:
+                                    best_v = val_c
+                                    c_star = c
+                            for c in (1e-12, X):
+                                W = max(X - c, 0.0)
+                                val_c = u(max(c, 1e-12), h, alpha, rho, h_ubar) + bequest_u(
+                                    W, bequest_phi, bequest_k, rho
+                                )
+                                if val_c > best_v:
+                                    best_v = val_c
+                                    c_star = max(c, 1e-12)
+                            val = best_v
                     for i_r in range(nr):
                         V[i_m, i_h, i_l, i_z, i_r] = val
                         c_pol[i_m, i_h, i_l, i_z, i_r] = c_star
-    return V, c_pol, h_pol, ltv_pol, adj_pol
+                        die_pol[i_m, i_h, i_l, i_z, i_r] = died
+    return V, c_pol, h_pol, ltv_pol, adj_pol, die_pol

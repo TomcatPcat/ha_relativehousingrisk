@@ -120,9 +120,11 @@ income.
 1. Enter with \((m_t,h_t,\mathrm{LTV}_t,z_t,s_t)\) and recover
    \(b_t=\mathrm{LTV}_t h_t\).
 2. Choose **keep** or **adjust** housing (discrete margin).
-3. On keep, pay the contractual mortgage amount due over the period, then
-   choose consumption. On adjust, repay the old loan from sale proceeds and
-   choose new gross house value and new LTV.
+3. On keep, pay the contractual mortgage amount due over the period if the
+   house is owned, or period rent if \(h_t=0\), then choose consumption. On
+   adjust, repay the old loan from sale proceeds and choose new gross house
+   value and new LTV. A household that ends the period with \(h=0\) pays
+   period rent.
 4. End-of-period liquid saving \(a_t\ge 0\), housing \(h^{\mathrm{end}}_t\),
    and the post-decision LTV carry forward.
 5. Next period: update the house, rebuild LTV from the post-payment balance
@@ -153,13 +155,42 @@ at 60 and after are cash only.
 The annual payment on a new loan must be at most 40 percent of current
 after-tax income. New loans cannot exceed 95 percent LTV. There is no
 prepayment. If neither the contractual payment nor a sale can be financed,
-the starter fallback surrenders the house and writes off the loan.
+the starter fallback surrenders the house and writes off the loan. The
+household then occupies rental housing and pays rent if cash-on-hand covers
+it.
+
+### Rent
+
+A household that occupies \(h=0\) pays rent. Rent is a function of age and
+annual income, fitted on 2019 SHS renters with after-tax income at least
+10,000 CAD and rent share at most 1:
+
+\[
+\log(\mathrm{rent}^{\mathrm{CAD}}_t)
+=
+a(\mathrm{age}_t)
++
+0.363\,\log(y^{\mathrm{CAD}}_t).
+\]
+
+The age intercept \(a(\cdot)\) is constant inside each SHS age band
+(\(<30\), \(30\)–\(39\), \(40\)–\(54\), \(55\)–\(64\), \(65\)–\(74\), \(75+\)).
+Model income and rent are converted with the 2019 mean after-tax income
+74,667 CAD. Period rent is annual rent times \(\Delta\). There is no rental
+size choice and no extra state. Owners do not pay rent.
+
+If rent exceeds cash-on-hand, and no owned-housing choice is feasible, the
+household dies: consumption is \(10^{-12}\), assets are liquidated, and there
+is no continuation value.
 
 ### Keep
 
 \[
-\mathrm{pay}_t=\text{period mortgage payment on }(b_t,n(\mathrm{age}_t)),
+\mathrm{pay}_t=\text{period mortgage payment on }(b_t,n(\mathrm{age}_t))
+\quad\text{if }h_t>0,
 \]
+
+and \(\mathrm{pay}_t\) is period rent if \(h_t=0\).
 
 \[
 c_t\in(0,m_t-\mathrm{pay}_t],\qquad
@@ -184,7 +215,8 @@ purchase also pays \(\tau^{\mathrm{fix}}\):
 
 \[
 c_t+a_t+h^{\mathrm{new}}_t(1-\mathrm{LTV}^{\mathrm{new}}_t)
-+\tau^{\mathrm{fix}}\mathbf{1}\{h^{\mathrm{new}}_t>0\}=x_t,
++\tau^{\mathrm{fix}}\mathbf{1}\{h^{\mathrm{new}}_t>0\}
++\mathrm{rent}_t\mathbf{1}\{h^{\mathrm{new}}_t=0\}=x_t,
 \]
 
 \[
@@ -299,9 +331,14 @@ No continuation value. Housing is liquidated for the bequest margin:
 
 \[
 X = m + (1-\tau)h - \tau^{\mathrm{fix}}\mathbf{1}\{h>0\} - b
+- \mathrm{rent}_T\mathbf{1}\{h=0\}
 =
-\texttt{bequest\_wealth}(m,h,\tau,\tau^{\mathrm{fix}},b).
+\texttt{bequest\_wealth}(m,h,\tau,\tau^{\mathrm{fix}},b)
+- \mathrm{rent}_T\mathbf{1}\{h=0\}.
 \]
+
+A terminal renter who cannot pay rent dies with consumption \(10^{-12}\) and
+leaves no bequest.
 
 De Nardi (2004)-style warm-glow (same CRRA \(\rho\); De Nardi–Yang is the same
 class with calibrated \((\phi,\kappa)\)):
@@ -453,7 +490,7 @@ shares) are computed on the cross-section each calendar date
 
 ## 11. Out of scope (this subproject)
 
-- Rent, default, refinance, and prepayment. Mortgage accounting is in §3–§6 and [`MORTGAGE_STATE.md`](MORTGAGE_STATE.md). The durable-model scaffold remains in `../housing_mortgage/`.
+- Default, refinance, and prepayment. Rent is the SHS age-income rule in §4. Mortgage accounting is in §3–§6 and [`MORTGAGE_STATE.md`](MORTGAGE_STATE.md). The durable-model scaffold remains in `../housing_mortgage/`.
 - Loan-to-income calibration of the starter purchase and payment screens.
 - General-equilibrium house prices
 - Estimated \(g(\mathrm{age})\) is the SFS 11283 net-income profile (see §3); a richer earnings process can still replace it
@@ -470,6 +507,7 @@ shares) are computed on the cross-section each calendar date
 | Age-income \(g(\mathrm{age})\) (SFS net) | `src/housing_finance/income_age.py` |
 | Utility + bequest | `src/housing_finance/utility.py` |
 | Mortgage payment and LTV translation | `src/housing_finance/mortgage.py` |
+| Renter rent rule | `src/housing_finance/rent.py` |
 | VFI keep/adjust / terminal | `src/housing_finance/solve.py` |
 | Grids / solve / simulate API | `src/housing_finance/model.py` |
 | Initial conditions | `src/housing_finance/initial.py` |

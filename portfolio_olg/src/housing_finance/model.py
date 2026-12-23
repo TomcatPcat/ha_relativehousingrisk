@@ -20,6 +20,7 @@ from ..returns_ca import CanadaReturnParams, JointReturnChain, discretize_canada
 from . import solve as solve_mod
 from .income_age import build_age_income_factors, sfs_net_income_g
 from .mortgage import DEFAULT_LTV_GRID
+from .rent import INCOME_NUMERAIRE_2019, rent_by_income_grid
 from .taxes import effective_return_grids, resolve_tax_fn, zero_return_tax
 
 
@@ -174,6 +175,19 @@ class HousingFinanceModel:
             else 1.0
         )
         self.y_period_factor = self.y_age_factor * self.income_period_scale
+        # Period rent at each age and income state. Charged only when h_end = 0.
+        self.rent_period = np.vstack(
+            [
+                rent_by_income_grid(
+                    float(self.ages[t]),
+                    float(self.y_age_factor[t]),
+                    self.z_grid,
+                    self.income_period_scale,
+                    numeraire=INCOME_NUMERAIRE_2019,
+                )
+                for t in range(par.T)
+            ]
+        )
 
     def solve(self) -> None:
         par = self.par
@@ -185,8 +199,9 @@ class HousingFinanceModel:
         h_pol = np.zeros(shape)
         ltv_pol = np.zeros(shape)
         adj_pol = np.zeros(shape)
+        die_pol = np.zeros(shape)
 
-        Vt, ct, ht, lt, at = solve_mod.solve_terminal(
+        Vt, ct, ht, lt, at, dt = solve_mod.solve_terminal(
             self.grid_m,
             self.grid_h,
             self.grid_ltv,
@@ -201,15 +216,17 @@ class HousingFinanceModel:
             par.n_c,
             par.bequest_phi,
             par.bequest_k,
+            self.rent_period[T - 1],
         )
         V[T - 1] = Vt
         c_pol[T - 1] = ct
         h_pol[T - 1] = ht
         ltv_pol[T - 1] = lt
         adj_pol[T - 1] = at
+        die_pol[T - 1] = dt
 
         for t in range(T - 2, -1, -1):
-            Vt, ct, ht, lt, at = solve_mod.solve_period(
+            Vt, ct, ht, lt, at, dt = solve_mod.solve_period(
                 V[t + 1],
                 self.grid_m,
                 self.grid_h,
@@ -239,18 +256,21 @@ class HousingFinanceModel:
                 par.payoff_age,
                 par.max_amort_years,
                 par.pti_max,
+                self.rent_period[t],
             )
             V[t] = Vt
             c_pol[t] = ct
             h_pol[t] = ht
             ltv_pol[t] = lt
             adj_pol[t] = at
+            die_pol[t] = dt
 
         self.sol.V = V
         self.sol.c = c_pol
         self.sol.h_end = h_pol
         self.sol.ltv_end = ltv_pol
         self.sol.adj = adj_pol
+        self.sol.die = die_pol
 
     def simulate(
         self,

@@ -17,6 +17,7 @@ from .mortgage import (
     purchase_cash_need,
     sale_cash,
 )
+from .rent import DEATH_CONSUMPTION
 
 if TYPE_CHECKING:
     from .model import HousingFinanceModel
@@ -140,6 +141,8 @@ def _policies_at_ages(
     h_end = np.zeros(N)
     ltv_end = np.zeros(N)
     adj = np.zeros(N)
+    die = np.zeros(N)
+    die_pol = getattr(model.sol, "die", None)
     for i in range(N):
         if not alive[i]:
             continue
@@ -148,7 +151,9 @@ def _policies_at_ages(
         h_end[i] = model.sol.h_end[t, i_m[i], i_h[i], i_l[i], i_z[i], i_r[i]]
         ltv_end[i] = model.sol.ltv_end[t, i_m[i], i_h[i], i_l[i], i_z[i], i_r[i]]
         adj[i] = model.sol.adj[t, i_m[i], i_h[i], i_l[i], i_z[i], i_r[i]]
-    return c, h_end, ltv_end, adj
+        if die_pol is not None:
+            die[i] = die_pol[t, i_m[i], i_h[i], i_l[i], i_z[i], i_r[i]]
+    return c, h_end, ltv_end, adj, die
 
 
 def _keep_payment(
@@ -169,6 +174,21 @@ def _keep_payment(
     return float(pay)
 
 
+def _period_rent(
+    model: "HousingFinanceModel",
+    t_age: np.ndarray,
+    i_z: np.ndarray,
+) -> np.ndarray:
+    """Period rent for each agent at the current age and income state."""
+    rent = getattr(model, "rent_period", None)
+    N = np.asarray(t_age).size
+    if rent is None:
+        return np.zeros(N, dtype=float)
+    t_idx = np.clip(np.asarray(t_age, dtype=int), 0, rent.shape[0] - 1)
+    z_idx = np.clip(np.asarray(i_z, dtype=int), 0, rent.shape[1] - 1)
+    return np.asarray(rent[t_idx, z_idx], dtype=float)
+
+
 def _liquid_saving(
     model: "HousingFinanceModel",
     t_age: np.ndarray,
@@ -180,21 +200,26 @@ def _liquid_saving(
     ltv_end: np.ndarray,
     adj: np.ndarray,
     alive: np.ndarray,
+    die: Optional[np.ndarray] = None,
+    rent: Optional[np.ndarray] = None,
 ) -> np.ndarray:
     par = model.par
     N = m.size
     a = np.zeros(N)
+    died = np.zeros(N, dtype=bool) if die is None else np.asarray(die) > 0.5
+    rent_due = np.zeros(N) if rent is None else np.asarray(rent, dtype=float)
     for i in range(N):
-        if not alive[i]:
+        if not alive[i] or died[i]:
             continue
+        rent_i = rent_due[i] if h_end[i] <= 1e-14 else 0.0
         if adj[i] > 0.5:
             liquid = m[i] + sale_cash(h[i], ltv[i], par.tau, par.tau_fixed)
             need = purchase_cash_need(h_end[i], ltv_end[i], par.tau_fixed)
-            a[i] = max(liquid - need - c[i], 0.0)
+            a[i] = max(liquid - need - rent_i - c[i], 0.0)
         else:
             age = float(model.ages[int(t_age[i])])
-            pay = _keep_payment(model, age, h[i], ltv[i])
-            a[i] = max(m[i] - pay - c[i], 0.0)
+            pay = _keep_payment(model, age, h[i], ltv[i]) if h[i] > 1e-14 else 0.0
+            a[i] = max(m[i] - pay - rent_i - c[i], 0.0)
     return a
 
 
@@ -273,16 +298,19 @@ def simulate_cohort(
         else np.ones(N, dtype=float)
     )
 
-    c_path = np.zeros((T, N))
-    m_path = np.zeros((T, N))
-    h_path = np.zeros((T, N))
-    ltv_path = np.zeros((T, N))
-    a_path = np.zeros((T, N))
-    y_path = np.zeros((T, N))
-    adj_path = np.zeros((T, N))
-    nw_path = np.zeros((T, N))
-    Rf_path = np.zeros((T, N))
-    Rh_path = np.zeros((T, N))
+    c_path = np.full((T, N), np.nan)
+    m_path = np.full((T, N), np.nan)
+    h_path = np.full((T, N), np.nan)
+    ltv_path = np.full((T, N), np.nan)
+    a_path = np.full((T, N), np.nan)
+    y_path = np.full((T, N), np.nan)
+    adj_path = np.full((T, N), np.nan)
+    nw_path = np.full((T, N), np.nan)
+    rent_path = np.full((T, N), np.nan)
+    die_path = np.zeros((T, N), dtype=bool)
+    alive_path = np.zeros((T, N), dtype=bool)
+    Rf_path = np.full((T, N), np.nan)
+    Rh_path = np.full((T, N), np.nan)
 
     Pi_z_cdf = np.cumsum(model.Pi_z, axis=1)
     Pi_r_cdf = np.cumsum(model.Pi_r, axis=1)
@@ -291,25 +319,37 @@ def simulate_cohort(
     for t in range(T):
         t_age = np.full(N, t, dtype=int)
         y = _labor_income(model, t_age, i_z)
-        m_path[t] = m
-        h_path[t] = h
-        ltv_path[t] = ltv
-        y_path[t] = y
-        nw_path[t] = m + h - ltv * h
-        Rf_path[t] = model.Rf[i_r]
-        Rh_path[t] = model.Rh[i_r]
+        rent = _period_rent(model, t_age, i_z)
+        alive_path[t] = alive
+        m_path[t] = np.where(alive, m, np.nan)
+        h_path[t] = np.where(alive, h, np.nan)
+        ltv_path[t] = np.where(alive, ltv, np.nan)
+        y_path[t] = np.where(alive, y, np.nan)
+        nw_path[t] = np.where(alive, m + h - ltv * h, np.nan)
+        Rf_path[t] = np.where(alive, model.Rf[i_r], np.nan)
+        Rh_path[t] = np.where(alive, model.Rh[i_r], np.nan)
 
-        c, h_end, ltv_end, adj = _policies_at_ages(
+        c, h_end, ltv_end, adj, die = _policies_at_ages(
             model, t_age, m, h, ltv, i_z, i_r, alive
         )
-        a = _liquid_saving(model, t_age, m, h, ltv, c, h_end, ltv_end, adj, alive)
-        c_path[t] = c
-        a_path[t] = a
-        adj_path[t] = adj
+        died = alive & (die > 0.5)
+        c = np.where(died, DEATH_CONSUMPTION, c)
+        h_end = np.where(died, 0.0, h_end)
+        ltv_end = np.where(died, 0.0, ltv_end)
+        rent_paid = np.where(alive & ~died & (h_end <= 1e-14), rent, 0.0)
+        a = _liquid_saving(
+            model, t_age, m, h, ltv, c, h_end, ltv_end, adj, alive, die, rent
+        )
+        c_path[t] = np.where(alive, c, np.nan)
+        a_path[t] = np.where(alive, a, np.nan)
+        adj_path[t] = np.where(alive, adj, np.nan)
+        rent_path[t] = np.where(alive, rent_paid, np.nan)
+        die_path[t] = died
 
         if t == T - 1:
             break
 
+        alive = alive & ~died
         i_zp, i_rp = _draw_next_states(i_z, i_r, Pi_z_cdf, Pi_r_cdf, rng)
         Rf = model.Rf[i_rp].copy()
         Rh = model.Rh[i_rp]
@@ -320,19 +360,21 @@ def simulate_cohort(
             Rf = mean_f + mult * (Rf - mean_f)
             Rf = np.maximum(Rf, 0.01)
 
-        m = Rf * a + _period_labor_income(model, np.full(N, t + 1, dtype=int), i_zp)
+        m_next = Rf * a + _period_labor_income(model, np.full(N, t + 1, dtype=int), i_zp)
         h_next = Rh * (1.0 - delta) * h_end
         ltv_next = np.zeros(N)
         age = float(model.ages[t])
         for i in range(N):
+            if not alive[i]:
+                continue
             ltv_next[i] = _next_ltv(
                 model, age, h[i], ltv[i], h_end[i], ltv_end[i], adj[i], h_next[i]
             )
-        m = np.clip(m, model.grid_m[0], model.grid_m[-1] * 1.5)
-        h = np.clip(h_next, model.grid_h[0], model.grid_h[-1] * 1.5)
-        ltv = np.clip(ltv_next, model.grid_ltv[0], model.grid_ltv[-1])
-        i_z = i_zp
-        i_r = i_rp
+        m = np.where(alive, np.clip(m_next, model.grid_m[0], model.grid_m[-1] * 1.5), m)
+        h = np.where(alive, np.clip(h_next, model.grid_h[0], model.grid_h[-1] * 1.5), h)
+        ltv = np.where(alive, np.clip(ltv_next, model.grid_ltv[0], model.grid_ltv[-1]), ltv)
+        i_z = np.where(alive, i_zp, i_z)
+        i_r = np.where(alive, i_rp, i_r)
 
     return {
         "c": c_path,
@@ -342,10 +384,12 @@ def simulate_cohort(
         "a": a_path,
         "y": y_path,
         "adj": adj_path,
+        "rent": rent_path,
+        "die": die_path,
         "net_worth": nw_path,
         "Rf_realized": Rf_path,
         "Rh_realized": Rh_path,
-        "alive": np.ones((T, N), dtype=bool),
+        "alive": alive_path,
         "t_age": np.tile(np.arange(T)[:, None], (1, N)),
         "chronological_age": np.tile(model.ages[:, None], (1, N)),
         "weight": weight,
@@ -417,6 +461,8 @@ def simulate_panel(
     y_path = np.full((n_periods, N), np.nan)
     adj_path = np.full((n_periods, N), np.nan)
     nw_path = np.full((n_periods, N), np.nan)
+    rent_path = np.full((n_periods, N), np.nan)
+    die_path = np.zeros((n_periods, N), dtype=bool)
     Rf_path = np.full((n_periods, N), np.nan)
     Rh_path = np.full((n_periods, N), np.nan)
     t_age_path = np.full((n_periods, N), -1, dtype=int)
@@ -437,18 +483,29 @@ def simulate_panel(
         h_path[k] = np.where(alive, h, np.nan)
         ltv_path[k] = np.where(alive, ltv, np.nan)
         y = _labor_income(model, t_age, i_z)
+        rent = _period_rent(model, t_age, i_z)
         y_path[k] = np.where(alive, y, np.nan)
         nw_path[k] = np.where(alive, m + h - ltv * h, np.nan)
         Rf_path[k] = np.where(alive, model.Rf[i_r], np.nan)
         Rh_path[k] = np.where(alive, model.Rh[i_r], np.nan)
 
-        c, h_end, ltv_end, adj = _policies_at_ages(
+        c, h_end, ltv_end, adj, die = _policies_at_ages(
             model, t_age, m, h, ltv, i_z, i_r, alive
         )
-        a = _liquid_saving(model, t_age, m, h, ltv, c, h_end, ltv_end, adj, alive)
+        died = alive & (die > 0.5)
+        c = np.where(died, DEATH_CONSUMPTION, c)
+        h_end = np.where(died, 0.0, h_end)
+        ltv_end = np.where(died, 0.0, ltv_end)
+        rent_paid = np.where(alive & ~died & (h_end <= 1e-14), rent, 0.0)
+        a = _liquid_saving(
+            model, t_age, m, h, ltv, c, h_end, ltv_end, adj, alive, die, rent
+        )
         c_path[k] = np.where(alive, c, np.nan)
         a_path[k] = np.where(alive, a, np.nan)
         adj_path[k] = np.where(alive, adj, np.nan)
+        rent_path[k] = np.where(alive, rent_paid, np.nan)
+        die_path[k] = died
+        alive = alive & ~died
 
         if k == n_periods - 1:
             break
@@ -526,6 +583,8 @@ def simulate_panel(
         "a": a_path,
         "y": y_path,
         "adj": adj_path,
+        "rent": rent_path,
+        "die": die_path,
         "net_worth": nw_path,
         "Rf_realized": Rf_path,
         "Rh_realized": Rh_path,

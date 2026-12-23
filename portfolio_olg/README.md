@@ -14,7 +14,7 @@ See [`docs/MODEL.md`](docs/MODEL.md).
 - Cohort and mixed-age **panel** sims with drawn or provided initials
 - Configurable **`DecisionSimulation`**: $\theta$ → solve → sims → placeholder moments (pre-SMM)
 
-**Out of scope here:** rent, default, refinance, GE prices. Mortgage LTV accounting is in `docs/MODEL.md` and `docs/MORTGAGE_STATE.md`.
+**Out of scope here:** default, refinance, GE prices. Rent is the SHS age-income rule in `docs/MODEL.md`. Mortgage LTV accounting is in `docs/MODEL.md` and `docs/MORTGAGE_STATE.md`.
 
 ## Stack
 
