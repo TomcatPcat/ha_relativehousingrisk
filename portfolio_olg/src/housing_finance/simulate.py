@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Dict, Literal, Optional, Union
 
 import numpy as np
 
 from .initial import InitialDistribution, InitialSample
+from .mortgage import (
+    amort_years,
+    balance_from_ltv,
+    contract_rate,
+    ltv_from_balance,
+    period_loan_update,
+    purchase_cash_need,
+    sale_cash,
+)
 
 if TYPE_CHECKING:
     from .model import HousingFinanceModel
@@ -46,13 +56,7 @@ def _resolve_initial(
         return sample
     dist = distribution or InitialDistribution(mixed_ages=mixed_ages)
     if force_young:
-        dist = InitialDistribution(
-            m_low=dist.m_low,
-            m_high=dist.m_high,
-            h_low=dist.h_low,
-            h_high=dist.h_high,
-            mixed_ages=False,
-        )
+        dist = replace(dist, mixed_ages=False)
     sample = dist.draw(n, rng, Nz=Nz, Nr=Nr, T=par.T)
     sample.validate_bounds(Nz=Nz, Nr=Nr, T=par.T)
     return sample
@@ -97,11 +101,22 @@ def _labor_income_next(
     return _labor_income(model, t_age_next, i_zp)
 
 
+def _cash_on_hand(
+    model: "HousingFinanceModel",
+    m_assets: np.ndarray,
+    t_age: np.ndarray,
+    i_z: np.ndarray,
+) -> np.ndarray:
+    """First-period cash-on-hand: initial liquid wealth plus labor income."""
+    return np.asarray(m_assets, dtype=float) + _labor_income(model, t_age, i_z)
+
+
 def _policies_at_ages(
     model: "HousingFinanceModel",
     t_age: np.ndarray,
     m: np.ndarray,
     h: np.ndarray,
+    ltv: np.ndarray,
     i_z: np.ndarray,
     i_r: np.ndarray,
     alive: np.ndarray,
@@ -110,39 +125,93 @@ def _policies_at_ages(
     N = m.size
     i_m = _nearest_index(model.grid_m, m)
     i_h = _nearest_index(model.grid_h, h)
+    i_l = _nearest_index(model.grid_ltv, ltv)
     c = np.zeros(N)
     h_end = np.zeros(N)
+    ltv_end = np.zeros(N)
     adj = np.zeros(N)
     for i in range(N):
         if not alive[i]:
             continue
         t = int(t_age[i])
-        c[i] = model.sol.c[t, i_m[i], i_h[i], i_z[i], i_r[i]]
-        h_end[i] = model.sol.h_end[t, i_m[i], i_h[i], i_z[i], i_r[i]]
-        adj[i] = model.sol.adj[t, i_m[i], i_h[i], i_z[i], i_r[i]]
-    return c, h_end, adj
+        c[i] = model.sol.c[t, i_m[i], i_h[i], i_l[i], i_z[i], i_r[i]]
+        h_end[i] = model.sol.h_end[t, i_m[i], i_h[i], i_l[i], i_z[i], i_r[i]]
+        ltv_end[i] = model.sol.ltv_end[t, i_m[i], i_h[i], i_l[i], i_z[i], i_r[i]]
+        adj[i] = model.sol.adj[t, i_m[i], i_h[i], i_l[i], i_z[i], i_r[i]]
+    return c, h_end, ltv_end, adj
+
+
+def _keep_payment(
+    model: "HousingFinanceModel",
+    age: float,
+    h: float,
+    ltv: float,
+) -> float:
+    par = model.par
+    balance = balance_from_ltv(ltv, h)
+    rate = contract_rate(
+        ltv, par.r_mortgage, par.r_high_ltv_spread, par.ltv_premium
+    )
+    horizon = amort_years(age, par.payoff_age, par.max_amort_years)
+    pay, _b_end, _pay_annual = period_loan_update(
+        balance, rate, horizon, model.period_years
+    )
+    return float(pay)
 
 
 def _liquid_saving(
+    model: "HousingFinanceModel",
+    t_age: np.ndarray,
     m: np.ndarray,
     h: np.ndarray,
+    ltv: np.ndarray,
     c: np.ndarray,
     h_end: np.ndarray,
+    ltv_end: np.ndarray,
     adj: np.ndarray,
-    tau: float,
     alive: np.ndarray,
 ) -> np.ndarray:
+    par = model.par
     N = m.size
     a = np.zeros(N)
     for i in range(N):
         if not alive[i]:
             continue
         if adj[i] > 0.5:
-            x = m[i] + (1.0 - tau) * h[i]
-            a[i] = max(x - h_end[i] - c[i], 0.0)
+            liquid = m[i] + sale_cash(h[i], ltv[i], par.tau, par.tau_fixed)
+            need = purchase_cash_need(h_end[i], ltv_end[i], par.tau_fixed)
+            a[i] = max(liquid - need - c[i], 0.0)
         else:
-            a[i] = max(m[i] - c[i], 0.0)
+            age = float(model.ages[int(t_age[i])])
+            pay = _keep_payment(model, age, h[i], ltv[i])
+            a[i] = max(m[i] - pay - c[i], 0.0)
     return a
+
+
+def _next_ltv(
+    model: "HousingFinanceModel",
+    age: float,
+    h: float,
+    ltv: float,
+    h_end: float,
+    ltv_end: float,
+    adj: float,
+    h_next: float,
+) -> float:
+    """Rebuild next-period LTV from the post-payment balance and new house value."""
+    if adj > 0.5:
+        b_end = balance_from_ltv(ltv_end, h_end)
+    else:
+        par = model.par
+        balance = balance_from_ltv(ltv, h)
+        rate = contract_rate(
+            ltv, par.r_mortgage, par.r_high_ltv_spread, par.ltv_premium
+        )
+        horizon = amort_years(age, par.payoff_age, par.max_amort_years)
+        _pay, b_end, _annual = period_loan_update(
+            balance, rate, horizon, model.period_years
+        )
+    return float(ltv_from_balance(b_end, h_next))
 
 
 def simulate_cohort(
@@ -175,8 +244,16 @@ def simulate_cohort(
         force_young=True,
         mixed_ages=False,
     )
-    m = sample.m.copy()
+    t_age0 = (
+        sample.t_age.copy()
+        if sample.t_age is not None
+        else np.zeros(N, dtype=int)
+    )
+    # First period: endow initial wealth plus that period's labor income.
+    m = _cash_on_hand(model, sample.m, t_age0, sample.i_z)
     h = sample.h.copy()
+    ltv = sample.ltv.copy()
+    ltv[h <= 0.0] = 0.0
     i_z = sample.i_z.copy()
     i_r = sample.i_r.copy()
     alive = np.ones(N, dtype=bool)
@@ -189,6 +266,7 @@ def simulate_cohort(
     c_path = np.zeros((T, N))
     m_path = np.zeros((T, N))
     h_path = np.zeros((T, N))
+    ltv_path = np.zeros((T, N))
     a_path = np.zeros((T, N))
     y_path = np.zeros((T, N))
     adj_path = np.zeros((T, N))
@@ -205,13 +283,16 @@ def simulate_cohort(
         y = _labor_income(model, t_age, i_z)
         m_path[t] = m
         h_path[t] = h
+        ltv_path[t] = ltv
         y_path[t] = y
-        nw_path[t] = m + h
+        nw_path[t] = m + h - ltv * h
         Rf_path[t] = model.Rf[i_r]
         Rh_path[t] = model.Rh[i_r]
 
-        c, h_end, adj = _policies_at_ages(model, t_age, m, h, i_z, i_r, alive)
-        a = _liquid_saving(m, h, c, h_end, adj, par.tau, alive)
+        c, h_end, ltv_end, adj = _policies_at_ages(
+            model, t_age, m, h, ltv, i_z, i_r, alive
+        )
+        a = _liquid_saving(model, t_age, m, h, ltv, c, h_end, ltv_end, adj, alive)
         c_path[t] = c
         a_path[t] = a
         adj_path[t] = adj
@@ -230,9 +311,16 @@ def simulate_cohort(
             Rf = np.maximum(Rf, 0.01)
 
         m = Rf * a + _labor_income(model, np.full(N, t + 1, dtype=int), i_zp)
-        h = Rh * (1.0 - delta) * h_end
+        h_next = Rh * (1.0 - delta) * h_end
+        ltv_next = np.zeros(N)
+        age = float(model.ages[t])
+        for i in range(N):
+            ltv_next[i] = _next_ltv(
+                model, age, h[i], ltv[i], h_end[i], ltv_end[i], adj[i], h_next[i]
+            )
         m = np.clip(m, model.grid_m[0], model.grid_m[-1] * 1.5)
-        h = np.clip(h, model.grid_h[0], model.grid_h[-1] * 1.5)
+        h = np.clip(h_next, model.grid_h[0], model.grid_h[-1] * 1.5)
+        ltv = np.clip(ltv_next, model.grid_ltv[0], model.grid_ltv[-1])
         i_z = i_zp
         i_r = i_rp
 
@@ -240,6 +328,7 @@ def simulate_cohort(
         "c": c_path,
         "m": m_path,
         "h": h_path,
+        "ltv": ltv_path,
         "a": a_path,
         "y": y_path,
         "adj": adj_path,
@@ -296,11 +385,13 @@ def simulate_panel(
     if sample.t_age is None:
         sample.t_age = rng.integers(0, T, size=N)
 
-    m = sample.m.copy()
+    t_age = sample.t_age.copy()
+    m = _cash_on_hand(model, sample.m, t_age, sample.i_z)
     h = sample.h.copy()
+    ltv = sample.ltv.copy()
+    ltv[h <= 0.0] = 0.0
     i_z = sample.i_z.copy()
     i_r = sample.i_r.copy()
-    t_age = sample.t_age.copy()
     alive = np.ones(N, dtype=bool)
     weight = (
         sample.weight.copy()
@@ -311,6 +402,7 @@ def simulate_panel(
     c_path = np.full((n_periods, N), np.nan)
     m_path = np.full((n_periods, N), np.nan)
     h_path = np.full((n_periods, N), np.nan)
+    ltv_path = np.full((n_periods, N), np.nan)
     a_path = np.full((n_periods, N), np.nan)
     y_path = np.full((n_periods, N), np.nan)
     adj_path = np.full((n_periods, N), np.nan)
@@ -333,14 +425,17 @@ def simulate_panel(
 
         m_path[k] = np.where(alive, m, np.nan)
         h_path[k] = np.where(alive, h, np.nan)
+        ltv_path[k] = np.where(alive, ltv, np.nan)
         y = _labor_income(model, t_age, i_z)
         y_path[k] = np.where(alive, y, np.nan)
-        nw_path[k] = np.where(alive, m + h, np.nan)
+        nw_path[k] = np.where(alive, m + h - ltv * h, np.nan)
         Rf_path[k] = np.where(alive, model.Rf[i_r], np.nan)
         Rh_path[k] = np.where(alive, model.Rh[i_r], np.nan)
 
-        c, h_end, adj = _policies_at_ages(model, t_age, m, h, i_z, i_r, alive)
-        a = _liquid_saving(m, h, c, h_end, adj, par.tau, alive)
+        c, h_end, ltv_end, adj = _policies_at_ages(
+            model, t_age, m, h, ltv, i_z, i_r, alive
+        )
+        a = _liquid_saving(model, t_age, m, h, ltv, c, h_end, ltv_end, adj, alive)
         c_path[k] = np.where(alive, c, np.nan)
         a_path[k] = np.where(alive, a, np.nan)
         adj_path[k] = np.where(alive, adj, np.nan)
@@ -365,12 +460,22 @@ def simulate_panel(
         t_next = t_age + 1
         m_next = Rf * a + _labor_income(model, t_next, i_zp)
         h_next = Rh * (1.0 - delta) * h_end
+        ltv_next = np.zeros(N)
+        for i in range(N):
+            if not continue_mask[i]:
+                continue
+            age = float(model.ages[int(t_age[i])])
+            ltv_next[i] = _next_ltv(
+                model, age, h[i], ltv[i], h_end[i], ltv_end[i], adj[i], h_next[i]
+            )
         m_next = np.clip(m_next, model.grid_m[0], model.grid_m[-1] * 1.5)
         h_next = np.clip(h_next, model.grid_h[0], model.grid_h[-1] * 1.5)
+        ltv_next = np.clip(ltv_next, model.grid_ltv[0], model.grid_ltv[-1])
 
         # Age continuing agents
         m = np.where(continue_mask, m_next, m)
         h = np.where(continue_mask, h_next, h)
+        ltv = np.where(continue_mask, ltv_next, ltv)
         i_z = np.where(continue_mask, i_zp, i_z)
         i_r = np.where(continue_mask, i_rp, i_r)
         t_age = np.where(continue_mask, t_age + 1, t_age)
@@ -385,8 +490,15 @@ def simulate_panel(
                     n_rep, rng, Nz=par.Nz, Nr=int(model.Rf.size), T=T
                 )
                 idxs = np.where(terminal_mask)[0]
-                m[idxs] = repl.m
+                m[idxs] = _cash_on_hand(
+                    model,
+                    repl.m,
+                    np.zeros(n_rep, dtype=int),
+                    repl.i_z,
+                )
                 h[idxs] = repl.h
+                ltv[idxs] = repl.ltv
+                ltv[idxs[h[idxs] <= 0.0]] = 0.0
                 i_z[idxs] = repl.i_z
                 i_r[idxs] = repl.i_r
                 t_age[idxs] = 0
@@ -400,6 +512,7 @@ def simulate_panel(
         "c": c_path,
         "m": m_path,
         "h": h_path,
+        "ltv": ltv_path,
         "a": a_path,
         "y": y_path,
         "adj": adj_path,

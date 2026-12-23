@@ -25,7 +25,7 @@ def run_olg(
 ) -> pd.DataFrame:
     """
     Staggered cohort entry: solve once, resimulate each cohort with new seed.
-    Net worth = liquid m + housing h.
+    Net worth = liquid m + gross housing h - mortgage balance.
     """
     ret = CanadaReturnParams(
         n_f=3,
@@ -35,7 +35,7 @@ def run_olg(
         corr=0.35,
     )
     par = HousingFinanceParams(
-        T=6,
+        T=12,
         Nm=20,
         Nh=14,
         Nz=3,

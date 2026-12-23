@@ -14,7 +14,7 @@ See [`docs/MODEL.md`](docs/MODEL.md).
 - Cohort and mixed-age **panel** sims with drawn or provided initials
 - Configurable **`DecisionSimulation`**: $\theta$ → solve → sims → placeholder moments (pre-SMM)
 
-**Out of scope here:** mortgages (see `../housing_mortgage/`), GE prices.
+**Out of scope here:** rent, default, refinance, GE prices. Mortgage LTV accounting is in `docs/MODEL.md` and `docs/MORTGAGE_STATE.md`.
 
 ## Stack
 
@@ -63,6 +63,12 @@ Interactive checks (recommended):
 
 ```bash
 jupyter notebook notebooks/02_run_and_check_housing_finance.ipynb
+```
+
+Young starting wealth (SFS hurdle fit vs micro and cohort tables):
+
+```bash
+jupyter notebook notebooks/05_young_starting_wealth_hurdle.ipynb
 ```
 
 Or scripts:

@@ -24,9 +24,10 @@ DEFAULT_VARIABLES: tuple[str, ...] = (
 )
 
 VARIABLE_LABELS: Dict[str, str] = {
-    "net_worth": "Net worth (m + h)",
+    "net_worth": "Net worth (m + h - b)",
     "m": "Liquid cash-on-hand (m)",
-    "h": "Housing stock (h)",
+    "h": "Gross housing stock (h)",
+    "ltv": "Loan-to-value",
     "a": "End-of-period liquid saving (a)",
     "c": "Consumption (c)",
     "y": "Labor income (y)",

@@ -61,8 +61,8 @@ Equivalently, \(\mathrm{age}=\texttt{np.linspace(age\_min, age\_max, T)}\).
 Thus \(t\to t+1\) always advances age by the same \(\Delta\) years, and
 \(\mathrm{age}(0)=\underline{a}\), \(\mathrm{age}(T-1)=\overline{a}\).
 
-Defaults: \(\underline{a}=25\), \(\overline{a}=80\). With \(T=8\),
-\(\Delta=55/7\approx 7.86\) years.
+Defaults: \(\underline{a}=25\), \(\overline{a}=80\). With \(T=12\),
+\(\Delta=55/11=5\) years.
 
 Annual placeholders (\(\beta\), housing depreciation \(\delta\), income AR(1),
 Canada return means/persistence/vols) are compounded to frequency \(\Delta\)
@@ -85,9 +85,14 @@ income and returns have realized:
 | Symbol | Meaning |
 |--------|---------|
 | \(m_t\) | Liquid cash-on-hand |
-| \(h_t\) | Illiquid housing stock (enters utility; costly to change) |
+| \(h_t\) | Gross house value (enters utility; costly to change) |
+| \(\mathrm{LTV}_t\) | Loan-to-value on a sparse grid; balance is \(b_t=\mathrm{LTV}_t h_t\) |
 | \(z_t\) | Labor-income productivity state |
 | \(s_t\) | Joint return state that indexes \((R^f_t,R^h_t)\) |
+
+If \(h_t=0\), LTV is 0. Net housing equity is \(h_t-b_t\). Net worth is
+\(W_t=m_t+h_t-b_t\). The LTV grid includes 0, 0.80, and 0.95, and extends
+to 1.10 so a later price decline can raise LTV above the origination cap.
 
 Labor income combines a **deterministic age profile** with the stochastic
 factor \(z_t\) (unit-normalized Rouwenhorst; `rho_z`, `sigma_z`, `Nz`):
@@ -98,48 +103,95 @@ factor \(z_t\) (unit-normalized Rouwenhorst; `rho_z`, `sigma_z`, `Nz`):
 y_t = e^{g(\mathrm{age}(t))}\,z_t.
 \]
 
-The placeholder \(g(\cdot)=\) `inc_age_deterministic(age)` is **identically zero**
-until data are supplied. Override with `HousingFinanceParams.age_income_profile`
-(length-\(T\) array of log effects \(g_t\)). Multiplicative factors are stored as
-`model.y_age_factor`.
+Default \(g(\cdot)\) is the SFS 11283 Deaton–Paxson profile for real mean
+**net** income (`params/age_income_profile_sfs11283.csv`), interpolated onto
+`model.ages` and pinned at age 25 (`sfs_net_income_g`). Override with
+`HousingFinanceParams.age_income_profile` (length-\(T\) array of log effects
+\(g_t\); an array of zeros restores a flat profile). Multiplicative factors
+are stored as `model.y_age_factor`.
 
 ---
 
 ## 4. Timing within a period
 
-1. Enter with \((m_t,h_t,z_t,s_t)\).
+1. Enter with \((m_t,h_t,\mathrm{LTV}_t,z_t,s_t)\) and recover
+   \(b_t=\mathrm{LTV}_t h_t\).
 2. Choose **keep** or **adjust** housing (discrete margin).
-3. Choose continuous controls (consumption; if adjust, also new housing).
-4. End-of-period liquid saving \(a_t\ge 0\) and end-of-period housing
-   \(h^{\mathrm{end}}_t\) carry forward.
-5. Next period: draw \(z_{t+1}\), \(s_{t+1}\); law of motion below.
+3. On keep, pay the contractual mortgage amount due over the period, then
+   choose consumption. On adjust, repay the old loan from sale proceeds and
+   choose new gross house value and new LTV.
+4. End-of-period liquid saving \(a_t\ge 0\), housing \(h^{\mathrm{end}}_t\),
+   and the post-decision LTV carry forward.
+5. Next period: update the house, rebuild LTV from the post-payment balance
+   and the new house value, then draw \(z_{t+1}\), \(s_{t+1}\).
+
+Initial wealth draws are liquid financial assets. In the first simulated
+period, cash-on-hand is endowed as those assets plus that period's labor
+income, \(m_0=\text{assets}_0+y_0\). Later periods already receive labor
+income through the law of motion below. The same first-period endowment
+is applied when a panel replaces a terminal-age agent with a new young
+household.
+
+### Mortgage payment
+
+There is no extra amortization state. The payment horizon at age \(a\) is
+
+\[
+n(a)=\min\bigl(25,\max(60-a,0)\bigr)
+\]
+
+years. The annual annuity payment uses the current balance, that horizon, and
+the contract rate. LTV above 0.80 adds a starter spread of 1 percentage point
+to the 5 percent mortgage rate. The period payment is five annual contractual
+payments. After those payments, the remaining balance is carried forward.
+Loans that remain at age 60 are repaid in full in that period. Purchases
+at 60 and after are cash only.
+
+The annual payment on a new loan must be at most 40 percent of current
+after-tax income. New loans cannot exceed 95 percent LTV. There is no
+prepayment. If neither the contractual payment nor a sale can be financed,
+the starter fallback surrenders the house and writes off the loan.
 
 ### Keep
 
 \[
-c_t\in(0,m_t],\qquad
-a_t=m_t-c_t\ge 0,\qquad
+\mathrm{pay}_t=\text{period mortgage payment on }(b_t,n(\mathrm{age}_t)),
+\]
+
+\[
+c_t\in(0,m_t-\mathrm{pay}_t],\qquad
+a_t=m_t-\mathrm{pay}_t-c_t\ge 0,\qquad
 h^{\mathrm{end}}_t=h_t.
 \]
 
+The first payment on a newly originated loan is due in the following period.
+
 ### Adjust
 
-Sell current housing, pay proportional transaction cost \(\tau\), then rebuy:
+Sell current housing, pay proportional cost \(\tau\) and fixed cost
+\(\tau^{\mathrm{fix}}\), repay the loan, then rebuy:
 
 \[
-x_t=m_t+(1-\tau)\,h_t,
+x_t=m_t+(1-\tau)h_t-\tau^{\mathrm{fix}}\mathbf{1}\{h_t>0\}-b_t.
+\]
+
+A new owned house must satisfy \(h^{\mathrm{new}}_t\ge h_{\min}\). The down
+payment is \(h^{\mathrm{new}}_t(1-\mathrm{LTV}^{\mathrm{new}}_t)\), and a
+purchase also pays \(\tau^{\mathrm{fix}}\):
+
+\[
+c_t+a_t+h^{\mathrm{new}}_t(1-\mathrm{LTV}^{\mathrm{new}}_t)
++\tau^{\mathrm{fix}}\mathbf{1}\{h^{\mathrm{new}}_t>0\}=x_t,
 \]
 
 \[
-c_t+a_t+h^{\mathrm{new}}_t=x_t,\qquad
-a_t\ge 0,\quad h^{\mathrm{new}}_t\ge 0,\quad c_t>0,
+a_t\ge 0,\quad c_t>0,\quad
+\mathrm{LTV}^{\mathrm{new}}_t\le 0.95.
 \]
 
-\[
-h^{\mathrm{end}}_t=h^{\mathrm{new}}_t.
-\]
-
-Code parameter: `tau`.
+Code parameters: `tau`, `tau_fixed`, `h_min`, `ltv_max`, `pti_max`.
+Starter values are \(\tau^{\mathrm{fix}}=0.0670\) and \(h_{\min}=2.009\),
+equal to 5,000 CAD and 150,000 CAD at mean 2019 after-tax income.
 
 ---
 
@@ -158,11 +210,20 @@ h_{t+1}
 &=
 R^h_{t+1}\,(1-\delta)\,h^{\mathrm{end}}_t,
 \\
+\mathrm{LTV}_{t+1}
+&=
+b^{\mathrm{end}}_t / h_{t+1},
+\\
 y_{t+1}
 &=
 e^{g(\mathrm{age}(t+1))}\,z_{t+1}.
 \end{aligned}
 \]
+
+On keep, \(b^{\mathrm{end}}_t\) is the balance after the period payment. On
+adjust, \(b^{\mathrm{end}}_t=\mathrm{LTV}^{\mathrm{new}}_t h^{\mathrm{new}}_t\).
+If \(h_{t+1}=0\), next LTV is 0. Rebuilding LTV after the house update keeps
+the loan from moving one-for-one with the house price.
 
 Income and return states are independent Markov chains:
 
@@ -187,12 +248,13 @@ Detailed capital-gains / primary-residence / mortgage tax schedules are TODO.
 
 ## 6. Bellman equations
 
-Let \(V_t(m,h,z,s)\) be lifetime value at age \(t\).
+Let \(V_t(m,h,\mathrm{LTV},z,s)\) be lifetime value at age \(t\). Continuation
+values are interpolated in \((m,h,\mathrm{LTV})\).
 
 \[
-V_t(m,h,z,s)
+V_t(m,h,\mathrm{LTV},z,s)
 =
-\max\bigl\{V^{\mathrm{keep}}_t(m,h,z,s),\;V^{\mathrm{adj}}_t(m,h,z,s)\bigr\}.
+\max\bigl\{V^{\mathrm{keep}}_t,\;V^{\mathrm{adj}}_t\bigr\}.
 \]
 
 ### Keep
@@ -200,12 +262,12 @@ V_t(m,h,z,s)
 \[
 V^{\mathrm{keep}}_t
 =
-\max_{c\in(0,m]}
+\max_{c\in(0,m-\mathrm{pay}]}
 \Biggl\{
 u(c,h)
 +
 \beta\,\mathbb{E}_t\bigl[
-V_{t+1}\bigl(R^{f\prime}(m-c)+y',\;R^{h\prime}(1-\delta)h,\;z',s'\bigr)
+V_{t+1}\bigl(R^{f\prime}(m-\mathrm{pay}-c)+y',\;h',\;\mathrm{LTV}',\;z',s'\bigr)
 \bigr]
 \Biggr\}.
 \]
@@ -215,19 +277,16 @@ V_{t+1}\bigl(R^{f\prime}(m-c)+y',\;R^{h\prime}(1-\delta)h,\;z',s'\bigr)
 \[
 V^{\mathrm{adj}}_t
 =
-\max_{\substack{c,h^{\mathrm{new}},a\\
-c+a+h^{\mathrm{new}}=x\\
-a\ge 0,\;c>0,\;h^{\mathrm{new}}\ge 0}}
+\max_{\substack{c,h^{\mathrm{new}},\mathrm{LTV}^{\mathrm{new}},a\\
+\text{budget and origination constraints in §4}}}
 \Biggl\{
 u(c,h^{\mathrm{new}})
 +
 \beta\,\mathbb{E}_t\bigl[
-V_{t+1}\bigl(R^{f\prime}a+y',\;R^{h\prime}(1-\delta)h^{\mathrm{new}},\;z',s'\bigr)
+V_{t+1}\bigl(R^{f\prime}a+y',\;h',\;\mathrm{LTV}',\;z',s'\bigr)
 \bigr]
-\Biggr\},
+\Biggr\}.
 \]
-
-where \(x=m+(1-\tau)h\).
 
 Expectations are over \(z'\sim\Pi^z(\cdot\mid z)\) and \(s'\sim\Pi^r(\cdot\mid s)\).
 
@@ -236,9 +295,9 @@ Expectations are over \(z'\sim\Pi^z(\cdot\mid z)\) and \(s'\sim\Pi^r(\cdot\mid s
 No continuation value. Housing is liquidated for the bequest margin:
 
 \[
-X = m + (1-\tau)h
+X = m + (1-\tau)h - \tau^{\mathrm{fix}}\mathbf{1}\{h>0\} - b
 =
-\texttt{bequest\_wealth}(m,h,\tau).
+\texttt{bequest\_wealth}(m,h,\tau,\tau^{\mathrm{fix}},b).
 \]
 
 De Nardi (2004)-style warm-glow (same CRRA \(\rho\); De Nardi–Yang is the same
@@ -349,8 +408,8 @@ state-dependent \(\sigma_f\) is not yet the default.
 
 ### Initial conditions
 
-- **`InitialSample`**: user-provided arrays (`m`, `h`, `i_z`, `i_r`, optional `t_age`); CSV stub via `from_placeholder_csv`.
-- **`InitialDistribution`**: placeholder draws (default uniforms); `mixed_ages=True` for panels.
+- **`InitialSample`**: user-provided arrays (`m`, `h`, `i_z`, `i_r`, optional `t_age`); CSV stub via `from_placeholder_csv`. Here `m` is initial liquid wealth. The first simulated period adds that period's labor income.
+- **`InitialDistribution`**: default hurdle draw for young `(m, h)` from the SFS ages 25–29 fit (`params/young_wealth_hurdle.json`); `family="uniform"` restores the old independent uniforms; `vintage="2019"` uses the 2019-only fit; `mixed_ages=True` for panels. Draws are capped at `m_max=22`, `h_max=14`.
 
 ### Terminal age in panels
 
@@ -380,7 +439,7 @@ Finite-lived cohorts can also be stacked into a calendar-time panel (legacy
 demo). Net worth is
 
 \[
-W_t=m_t+h_t
+W_t=m_t+h_t-b_t
 \]
 
 (or liquid + housing as stored in simulation). Inequality metrics (Gini, top
@@ -391,9 +450,10 @@ shares) are computed on the cross-section each calendar date
 
 ## 11. Out of scope (this subproject)
 
-- Mortgages / LTV / amortization → see `../housing_mortgage/`
+- Rent, default, refinance, and prepayment. Mortgage accounting is in §3–§6 and [`MORTGAGE_STATE.md`](MORTGAGE_STATE.md). The durable-model scaffold remains in `../housing_mortgage/`.
+- Loan-to-income calibration of the starter purchase and payment screens.
 - General-equilibrium house prices
-- Estimated \(g(\mathrm{age})\) from Canadian earnings data (profile hook ready)
+- Estimated \(g(\mathrm{age})\) is the SFS 11283 net-income profile (see §3); a richer earnings process can still replace it
 - Estimated Canadian SMM (targets file is a placeholder only; optimizer not wired)
 - Housing/financial split in bequest wealth (aggregator hook ready)
 
@@ -404,8 +464,9 @@ shares) are computed on the cross-section each calendar date
 | Piece | Location |
 |-------|----------|
 | Age / period mapping | `src/age_grid.py` |
-| Age-income placeholder \(g(\mathrm{age})\) | `src/housing_finance/income_age.py` |
+| Age-income \(g(\mathrm{age})\) (SFS net) | `src/housing_finance/income_age.py` |
 | Utility + bequest | `src/housing_finance/utility.py` |
+| Mortgage payment and LTV translation | `src/housing_finance/mortgage.py` |
 | VFI keep/adjust / terminal | `src/housing_finance/solve.py` |
 | Grids / solve / simulate API | `src/housing_finance/model.py` |
 | Initial conditions | `src/housing_finance/initial.py` |

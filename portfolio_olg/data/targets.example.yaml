@@ -1,13 +1,16 @@
-# Example calibration targets (fill from scripts/run_survey_moments.py)
-# Labels oriented to Canadian housing + financial portfolio moments.
+# Calibration targets. Unit-free SFS 2019 values are filled from
+# output/survey/sfs_aggregate_moments.csv. Dollar means stay null: the model
+# is in mean-income units, not CAD.
+# Model counterparts so far: DecisionSimulation cohort_housing_share and
+# cohort_nw_to_y (lifecycle cohort averages, not one SFS cross-section).
 moments:
-  # SFS (ex-auto wealth identity; report by year in output/survey/)
-  homeownership_rate: null
-  housing_share_of_net_worth_gross: null
-  housing_share_of_net_worth_net: null
-  financial_share_of_net_worth_gross: null
-  financial_share_of_net_worth_net: null
-  net_worth_to_net_income: null
+  # SFS 2019 (ex-auto wealth identity)
+  homeownership_rate: 0.624
+  housing_share_of_net_worth_gross: 0.543
+  housing_share_of_net_worth_net: 0.412
+  financial_share_of_net_worth_gross: 0.609
+  financial_share_of_net_worth_net: 0.588
+  net_worth_to_net_income: 9.778
   # SHS (aggregate C/Y after tax+transfers; Tier A preferred for recent years)
   consumption_to_net_income: null
   # Legacy / inequality placeholders

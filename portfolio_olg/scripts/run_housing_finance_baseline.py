@@ -22,7 +22,7 @@ def main() -> None:
     # Grids cover above weighted SFS p95 of m/h (mean-2019-income units)
     ret = CanadaReturnParams(n_f=3, n_h=3, sigma_f=0.16, sigma_h=0.10, corr=0.35)
     par = HousingFinanceParams(
-        T=6,
+        T=12,
         Nm=28,
         Nh=20,
         Nz=3,
@@ -33,6 +33,9 @@ def main() -> None:
         h_max=14.0,
     )
     model = HousingFinanceModel(par)
+    print("Age-income factors exp(g), SFS net income:")
+    for age, fac in zip(model.ages, model.y_age_factor):
+        print(f"  age {age:5.1f}  exp(g)={fac:.3f}")
     print("Solving housing-finance life-cycle DP...")
     model.solve()
     print(f"  V[0] mean={model.sol.V[0].mean():.4f}")
