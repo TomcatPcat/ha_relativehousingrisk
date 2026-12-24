@@ -150,8 +150,13 @@ def main() -> None:
     print(f"Wrote {prof_path}")
 
     # Model hook: g(age) from log real mean net income, length for ages 25..80.
+    # income_cad shifts the average-cohort level to the 1990–1995 cohort in 2019.
     primary = prof.loc[prof["variable"] == f"{PRIMARY}_{PRIMARY_STAT}"].copy()
     hook = primary[["age", "g_age", "exp_g", "log_level"]].rename(columns={"g_age": "g"})
+    _use, primary_fit = fits[f"{PRIMARY}_{PRIMARY_STAT}"]
+    cohort_shift = float(primary_fit.cohort_effects_demeaned["1990-1995"])
+    year_shift = float(primary_fit.year_effects[2019])
+    hook["income_cad"] = np.exp(hook["log_level"] + cohort_shift + year_shift)
     hook_path = params_dir / "age_income_profile_sfs11283.csv"
     hook.to_csv(hook_path, index=False)
     print(f"Wrote {hook_path}")

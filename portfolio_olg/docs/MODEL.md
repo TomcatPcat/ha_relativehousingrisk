@@ -103,12 +103,16 @@ factor \(z_t\) (unit-normalized Rouwenhorst; `rho_z`, `sigma_z`, `Nz`):
 y_t = e^{g(\mathrm{age}(t))}\,z_t.
 \]
 
-Default \(g(\cdot)\) is the SFS 11283 Deaton–Paxson profile for real mean
-**net** income (`params/age_income_profile_sfs11283.csv`), interpolated onto
-`model.ages` and pinned at age 25 (`sfs_net_income_g`). Override with
+The default annual income scale is the SFS 11283 Deaton–Paxson net-income
+level for the 1990–1995 cohort in 2019
+(`params/age_income_profile_sfs11283.csv`, column `income_cad`), interpolated
+onto `model.ages` and divided by the 2019 all-household mean after-tax income
+of 74,667 CAD. That mean remains the unit for wealth and house values. Age-25
+income is the young-cohort income, not the all-household mean. Override with
 `HousingFinanceParams.age_income_profile` (length-\(T\) array of log effects
-\(g_t\); an array of zeros restores a flat profile). Multiplicative factors
-are stored as `model.y_age_factor`. That factor is the annual income scale.
+\(g_t\); an array of zeros restores a flat profile pinned at age 25).
+Multiplicative factors are stored as `model.y_age_factor`. That factor is the
+annual income scale.
 The budget receives period labor income \(y_t \times \Delta\), stored as
 `model.y_period_factor`. The payment-to-income screen continues to use annual
 income.
